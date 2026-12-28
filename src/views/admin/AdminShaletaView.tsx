@@ -23,6 +23,8 @@ export const AdminShaletaView: React.FC = () => {
     toggleSessionCheckIn,
     markAllSessionPresent,
     generateNextMonthSessions,
+    rescheduleRegularSession,
+    cancelRegularSession,
     addDropInToSession,
     addStudent,
     updateStudentAdmin,
@@ -37,6 +39,13 @@ export const AdminShaletaView: React.FC = () => {
   const [dropPhone, setDropPhone] = useState('');
   const [dropInjury, setDropInjury] = useState('');
   const [newStuOpen, setNewStuOpen] = useState(false);
+
+  // Session reschedule / cancel drafts
+  const [editSessDate, setEditSessDate] = useState('');
+  const [editSessStart, setEditSessStart] = useState('20:00');
+  const [editSessEnd, setEditSessEnd] = useState('21:00');
+  const [editSessNotes, setEditSessNotes] = useState('');
+  const [notifyAllOnEdit, setNotifyAllOnEdit] = useState(true);
 
   // Student detail local drafts (prevents toast spam on every keystroke)
   const [editInjuries, setEditInjuries] = useState('');
@@ -75,6 +84,16 @@ export const AdminShaletaView: React.FC = () => {
   const liveStudent = openStudent
     ? state.students.find((s) => s.id === openStudent.id) ?? openStudent
     : null;
+
+  useEffect(() => {
+    if (liveSession) {
+      setEditSessDate(liveSession.dateKey);
+      setEditSessStart(liveSession.startTime);
+      setEditSessEnd(liveSession.endTime);
+      setEditSessNotes(liveSession.notes);
+      setNotifyAllOnEdit(true);
+    }
+  }, [liveSession?.id]);
 
   useEffect(() => {
     if (liveStudent) {
@@ -437,6 +456,99 @@ export const AdminShaletaView: React.FC = () => {
               >
                 Añadir plaza suelta ({formatEur(state.settings.pricing.dropInCents)})
               </button>
+            </div>
+
+            {/* Reschedule or Cancel Individual Session + Auto Notify All Students */}
+            <div className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12px] font-semibold text-ink-obsidian">
+                  Cambiar fecha/hora o anular sesión
+                </p>
+                {liveSession.status === 'CANCELLED_STUDIO' && (
+                  <span className="px-2 py-0.5 rounded-full bg-clay-soft text-clay text-[10px] font-semibold">
+                    Anulada
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <input
+                  type="date"
+                  value={editSessDate}
+                  onChange={(e) => setEditSessDate(e.target.value)}
+                  className="col-span-3 rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[12px] tabular-nums"
+                />
+                <input
+                  type="time"
+                  value={editSessStart}
+                  onChange={(e) => setEditSessStart(e.target.value)}
+                  className="col-span-1.5 rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                />
+                <input
+                  type="time"
+                  value={editSessEnd}
+                  onChange={(e) => setEditSessEnd(e.target.value)}
+                  className="col-span-1.5 rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                />
+              </div>
+              <input
+                type="text"
+                value={editSessNotes}
+                onChange={(e) => setEditSessNotes(e.target.value)}
+                placeholder="Motivo o nota para las alumnas…"
+                className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]"
+              />
+              <label className="flex items-center gap-2 text-[11px] text-ink-earth">
+                <input
+                  type="checkbox"
+                  checked={notifyAllOnEdit}
+                  onChange={(e) => setNotifyAllOnEdit(e.target.checked)}
+                  className="accent-[#B86B52] w-4 h-4"
+                />
+                <span>Enviar aviso automático a todas las alumnas en la app</span>
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    rescheduleRegularSession(liveSession.id, {
+                      dateKey: editSessDate || liveSession.dateKey,
+                      startTime: editSessStart || liveSession.startTime,
+                      endTime: editSessEnd || liveSession.endTime,
+                      notes: editSessNotes.trim(),
+                      notifyAll: notifyAllOnEdit,
+                    })
+                  }
+                  className="flex-1 py-2.5 rounded-full bg-ink-obsidian text-linen-ivory text-[11px] font-semibold active:scale-[0.98]"
+                >
+                  Guardar cambio
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    cancelRegularSession(liveSession.id, editSessNotes.trim(), notifyAllOnEdit)
+                  }
+                  className={`px-3.5 py-2.5 rounded-full text-[11px] font-semibold active:scale-[0.98] ${
+                    liveSession.status === 'CANCELLED_STUDIO'
+                      ? 'bg-eucalyptus text-linen-ivory'
+                      : 'bg-clay-soft text-clay border border-clay/30'
+                  }`}
+                >
+                  {liveSession.status === 'CANCELLED_STUDIO' ? 'Reactivar' : 'Anular sesión'}
+                </button>
+              </div>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  liveSession.status === 'CANCELLED_STUDIO'
+                    ? `Hola chicas! Aviso de Shaleta: la clase del ${liveSession.dateKey} (${liveSession.startTime}–${liveSession.endTime}) queda anulada. ${editSessNotes.trim() || 'Disculpad las molestias!'}`
+                    : `Hola chicas! Aviso de Shaleta: la clase del ${liveSession.dateKey} pasa al ${editSessDate} (${editSessStart}–${editSessEnd}). ${editSessNotes.trim()}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2 rounded-full bg-eucalyptus-soft border border-eucalyptus/30 text-eucalyptus-deep text-[11px] font-semibold flex items-center justify-center gap-1.5"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Difundir también por WhatsApp</span>
+              </a>
             </div>
           </div>
         )}

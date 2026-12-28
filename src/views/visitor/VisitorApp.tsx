@@ -566,15 +566,16 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                   <p className="text-[12px] text-ink-stone">{t.shaleta.scheduleNote}</p>
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { label: '1 día/sem', price: formatEur(state.settings.pricing.plan1DayCents), sub: '4 ses/mes' },
-                      { label: '2 días/sem', price: formatEur(state.settings.pricing.plan2DaysCents), sub: '8 ses/mes', highlight: true },
-                      { label: 'Suelta', price: formatEur(state.settings.pricing.dropInCents), sub: '1 sesión' },
+                      { label: '1 día/sem', price: formatEur(state.settings.pricing.plan1DayCents), sub: '4 ses/mes', defaultDay: 'Solo Martes' },
+                      { label: '2 días/sem', price: formatEur(state.settings.pricing.plan2DaysCents), sub: '8 ses/mes', highlight: true, defaultDay: 'Martes y Jueves' },
+                      { label: 'Suelta', price: formatEur(state.settings.pricing.dropInCents), sub: '1 sesión', defaultDay: 'Clase suelta' },
                     ].map((plan) => (
                       <button
                         key={plan.label}
                         type="button"
                         onClick={() => {
                           setWlPlan(`${plan.label} (${plan.price})`);
+                          setWlDay(plan.defaultDay);
                           setWaitlistOpen(true);
                         }}
                         className={`p-3 rounded-2xl border text-center active:scale-95 transition-transform ${

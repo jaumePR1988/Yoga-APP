@@ -110,6 +110,11 @@ interface AppContextValue {
   markAllSessionPresent: (sessionId: string) => void;
   updateSessionPracticeNote: (sessionId: string, practiceNote: string) => void;
   generateNextMonthSessions: () => void;
+  rescheduleRegularSession: (
+    sessionId: string,
+    patch: { dateKey: string; startTime: string; endTime: string; notes: string; notifyAll: boolean }
+  ) => void;
+  cancelRegularSession: (sessionId: string, reason: string, notifyAll: boolean) => void;
   updateStudentProfile: (
     studentId: string,
     patch: { phoneE164?: string; dietaryIntolerances?: string[]; dietaryNotes?: string }
@@ -910,6 +915,123 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     toast('Sesiones Martes y Jueves del mes siguiente generadas.', 'success');
   }, [toast]);
+
+  const rescheduleRegularSession = useCallback(
+    (
+      sessionId: string,
+      patch: { dateKey: string; startTime: string; endTime: string; notes: string; notifyAll: boolean }
+    ) => {
+      setState((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        if (!target) return prev;
+        const dow = new Date(`${patch.dateKey}T12:00:00`).getDay();
+        const nextDayOfWeek = dow === 4 ? 'THU' : dow === 2 ? 'TUE' : target.dayOfWeek;
+        const updatedSessions = prev.sessions
+          .map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  dateKey: patch.dateKey,
+                  billingMonth: patch.dateKey.slice(0, 7),
+                  dayOfWeek: nextDayOfWeek,
+                  startTime: patch.startTime,
+                  endTime: patch.endTime,
+                  notes: patch.notes,
+                  status: s.status === 'CANCELLED_STUDIO' ? ('SCHEDULED' as const) : s.status,
+                }
+              : s
+          )
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+        const nextNotifs = patch.notifyAll
+          ? [
+              {
+                id: `notif-${Date.now()}`,
+                recipientScope: 'ALL_STUDENTS' as const,
+                title: `Cambio de horario · Sesión ${target.dateKey}`,
+                body: `La clase del ${target.dateKey} pasa al ${patch.dateKey} (${patch.startTime}–${patch.endTime}). ${patch.notes || ''}`.trim(),
+                kind: 'GROUP_ANNOUNCEMENT' as const,
+                senderRole: 'ADMIN' as const,
+                senderName: prev.settings.founderName,
+                read: false,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+
+        return {
+          ...prev,
+          sessions: updatedSessions,
+          notifications: nextNotifs,
+        };
+      });
+      toast(
+        patch.notifyAll
+          ? 'Sesión actualizada y aviso enviado a todas las alumnas.'
+          : 'Sesión actualizada.',
+        'success'
+      );
+    },
+    [toast]
+  );
+
+  const cancelRegularSession = useCallback(
+    (sessionId: string, reason: string, notifyAll: boolean) => {
+      setState((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        if (!target) return prev;
+        const isAlreadyCancelled = target.status === 'CANCELLED_STUDIO';
+        const nextStatus = isAlreadyCancelled ? ('SCHEDULED' as const) : ('CANCELLED_STUDIO' as const);
+
+        const updatedSessions = prev.sessions.map((s) =>
+          s.id === sessionId
+            ? {
+                ...s,
+                status: nextStatus,
+                notes: isAlreadyCancelled
+                  ? 'Sesión reactivada por el estudio'
+                  : reason.trim() || 'Sesión anulada por el estudio',
+              }
+            : s
+        );
+
+        const nextNotifs = notifyAll
+          ? [
+              {
+                id: `notif-${Date.now()}`,
+                recipientScope: 'ALL_STUDENTS' as const,
+                title: isAlreadyCancelled
+                  ? `Sesión reactivada · ${target.dateKey}`
+                  : `Sesión anulada · ${target.dateKey}`,
+                body: isAlreadyCancelled
+                  ? `La clase de Shaleta del ${target.dateKey} (${target.startTime}–${target.endTime}) vuelve a estar activa.`
+                  : `La clase de Shaleta del ${target.dateKey} (${target.startTime}–${target.endTime}) ha sido anulada. ${reason.trim() || 'Disculpad las molestias.'}`,
+                kind: 'GROUP_ANNOUNCEMENT' as const,
+                senderRole: 'ADMIN' as const,
+                senderName: prev.settings.founderName,
+                read: false,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+
+        return {
+          ...prev,
+          sessions: updatedSessions,
+          notifications: nextNotifs,
+        };
+      });
+      toast(
+        notifyAll
+          ? 'Estado de la sesión actualizado y aviso enviado a todas las alumnas.'
+          : 'Estado de la sesión actualizado.',
+        'warning'
+      );
+    },
+    [toast]
+  );
 
   const duplicateEvent = useCallback(
     (eventId: string) => {
@@ -1957,6 +2079,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       markAllSessionPresent,
       updateSessionPracticeNote,
       generateNextMonthSessions,
+      rescheduleRegularSession,
+      cancelRegularSession,
       updateStudentProfile,
       duplicateEvent,
       toggleEventCheckIn,
@@ -2013,6 +2137,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       markAllSessionPresent,
       updateSessionPracticeNote,
       generateNextMonthSessions,
+      rescheduleRegularSession,
+      cancelRegularSession,
       updateStudentProfile,
       duplicateEvent,
       toggleEventCheckIn,
