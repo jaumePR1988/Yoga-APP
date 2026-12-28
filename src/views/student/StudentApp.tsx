@@ -760,7 +760,9 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                     <div className="p-3 rounded-2xl bg-travertine/70 border border-sand text-[11px] text-ink-earth leading-snug">
                       {t.shaleta.assignedOnly} {t.shaleta.noRecovery}
                     </div>
-                    {visibleSessions.upcoming.map((sess) => {
+                    {visibleSessions.upcoming
+                      .filter((sess) => sess.status !== 'CANCELLED_STUDIO')
+                      .map((sess) => {
                       const myBooking = sess.bookings.find(
                         (b) =>
                           b.studentId === activeStudent.id &&
@@ -1295,6 +1297,41 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                       ))}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (typeof window === 'undefined' || !('Notification' in window)) {
+                        toast('Este navegador no admite notificaciones push. En iPhone añádela a la pantalla de inicio.', 'warning');
+                        return;
+                      }
+                      if (Notification.permission === 'granted') {
+                        new Notification('Shaleta · Laura Griera', {
+                          body: 'Las notificaciones ya están activas en este dispositivo.',
+                          icon: '/images/shaleta-logo-transparent.png',
+                        });
+                        toast('Notificaciones push activas ✓', 'success');
+                        return;
+                      }
+                      const perm = await Notification.requestPermission();
+                      if (perm === 'granted') {
+                        new Notification('Shaleta · Laura Griera', {
+                          body: 'Recibirás avisos de tus clases, cambios y recordatorios aquí.',
+                          icon: '/images/shaleta-logo-transparent.png',
+                        });
+                        toast('¡Notificaciones activadas en este dispositivo!', 'success');
+                      } else {
+                        toast('Permiso de notificaciones denegado en el navegador.', 'warning');
+                      }
+                    }}
+                    className="w-full py-2.5 rounded-full border border-eucalyptus/35 bg-eucalyptus-soft/75 text-[12px] font-semibold text-eucalyptus-deep flex items-center justify-center gap-2 active:scale-[0.98]"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>
+                      {typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
+                        ? 'Notificaciones push activas ✓ (Probar)'
+                        : 'Activar notificaciones push'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPwdSheetOpen(true)}

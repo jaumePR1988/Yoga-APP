@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   CloudRain,
   Copy,
   ExternalLink,
@@ -82,6 +83,7 @@ export const AdminEventsView: React.FC = () => {
   const [nePrice, setNePrice] = useState('18');
   const [neDeposit, setNeDeposit] = useState('0');
   const [neLocation, setNeLocation] = useState('Espai Shaleta · Mollet del Vallès');
+  const [neCoverUrl, setNeCoverUrl] = useState('');
 
   // Edit existing event fields
   const [edTitle, setEdTitle] = useState('');
@@ -90,6 +92,27 @@ export const AdminEventsView: React.FC = () => {
   const [edStartTime, setEdStartTime] = useState('');
   const [edEndTime, setEdEndTime] = useState('');
   const [edLocationName, setEdLocationName] = useState('');
+  const [edCoverUrl, setEdCoverUrl] = useState('');
+
+  const compressEventPhoto = (file: File, onDone: (dataUrl: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        onDone(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Sunday cancel confirmation sheet
   const [sundayCancelTarget, setSundayCancelTarget] = useState<StudioEvent | null>(null);
@@ -122,6 +145,7 @@ export const AdminEventsView: React.FC = () => {
     setEdStartTime(evt.startTime);
     setEdEndTime(evt.endTime);
     setEdLocationName(evt.location.exactName);
+    setEdCoverUrl(evt.coverImageUrl);
     setSimPax(evt.maxParticipants ? Math.min(10, evt.maxParticipants) : 10);
   };
 
@@ -149,7 +173,7 @@ export const AdminEventsView: React.FC = () => {
       title: neTitle.trim(),
       summary: `${neTitle.trim()} con Laura Griera.`,
       description: `Experiencia diseñada con calma en ${neLocation.trim() || 'Shaleta'}.`,
-      coverImageUrl: coverByKind[neKind],
+      coverImageUrl: neCoverUrl || coverByKind[neKind],
       startDate: neDate,
       endDate: neDate,
       accountingMonth: neDate.slice(0, 7),
@@ -1215,12 +1239,33 @@ export const AdminEventsView: React.FC = () => {
                       placeholder="Ubicación exacta"
                       className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]"
                     />
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={edCoverUrl || activeEvent.coverImageUrl}
+                        alt="Portada"
+                        className="w-16 h-11 rounded-xl object-cover border border-sand shrink-0"
+                      />
+                      <label className="flex-1 py-2 px-3 rounded-xl bg-travertine border border-sand text-[11px] font-semibold text-ink-obsidian inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
+                        <Camera className="w-3.5 h-3.5 text-terracotta" />
+                        <span>Cambiar foto (galería móvil)</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(ev) => {
+                            const f = ev.target.files?.[0];
+                            if (f) compressEventPhoto(f, setEdCoverUrl);
+                          }}
+                        />
+                      </label>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
                         upsertEvent({
                           ...activeEvent,
                           title: edTitle.trim() || activeEvent.title,
+                          coverImageUrl: edCoverUrl || activeEvent.coverImageUrl,
                           startDate: edStartDate || activeEvent.startDate,
                           endDate: edEndDate || edStartDate || activeEvent.endDate,
                           startTime: edStartTime || activeEvent.startTime,
@@ -1231,7 +1276,7 @@ export const AdminEventsView: React.FC = () => {
                             exactName: edLocationName.trim() || activeEvent.location.exactName,
                           },
                         });
-                        toast('Datos y fechas del evento actualizados.', 'success');
+                        toast('Datos, foto y fechas del evento actualizados.', 'success');
                       }}
                       className="w-full py-2.5 rounded-full bg-ink-obsidian text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
                     >
@@ -1345,6 +1390,32 @@ export const AdminEventsView: React.FC = () => {
             placeholder="Ubicación (ej. Espai Shaleta / Gallecs / Masía)"
             className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
           />
+          <div className="flex items-center gap-2.5">
+            {neCoverUrl ? (
+              <img
+                src={neCoverUrl}
+                alt="Vista previa"
+                className="w-16 h-11 rounded-xl object-cover border border-sand shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-11 rounded-xl bg-travertine border border-sand flex items-center justify-center text-[10px] text-ink-stone shrink-0">
+                Auto
+              </div>
+            )}
+            <label className="flex-1 py-2.5 px-3 rounded-xl bg-linen-ivory border border-sand text-[12px] font-semibold text-ink-obsidian inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
+              <Camera className="w-4 h-4 text-terracotta" />
+              <span>{neCoverUrl ? 'Cambiar foto elegida' : 'Subir foto propia (casa / evento)'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(ev) => {
+                  const f = ev.target.files?.[0];
+                  if (f) compressEventPhoto(f, setNeCoverUrl);
+                }}
+              />
+            </label>
+          </div>
           <button
             type="submit"
             className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold active:scale-[0.98]"

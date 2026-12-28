@@ -220,6 +220,17 @@ export function filterVisibleRegularSessions(
   const pastAll: RegularSession[] = [];
 
   for (const s of sorted) {
+    if (s.status === 'CANCELLED_STUDIO') {
+      const [h = 21, min = 0] = (s.endTime || '21:00').split(':').map(Number);
+      const [y, mo, da] = s.dateKey.split('-').map(Number);
+      const endDt = new Date(y, mo - 1, da, h, min, 0);
+      if (endDt.getTime() <= now.getTime()) {
+        // Automatically disappear once the cancelled session's date & time has passed
+        continue;
+      }
+      upcoming.push(s);
+      continue;
+    }
     const isCompleted = s.status === 'COMPLETED' || s.dateKey < todayKey;
     if (isCompleted) {
       pastAll.push(s);

@@ -1087,7 +1087,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     });
     if (count > 0) {
-      toast(`Recordatorio enviado en la app a ${count} alumnas pendientes.`, 'success');
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('Recordatorio de cuota · Shaleta', {
+          body: `Enviado aviso a ${count} alumnas pendientes.`,
+          icon: '/images/shaleta-logo-transparent.png',
+        });
+      }
+      toast(`Recordatorio enviado a la campana de ${count} alumnas pendientes.`, 'success');
     } else {
       toast('Todas las alumnas activas están al día de pago.', 'calm');
     }
@@ -1138,7 +1144,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           medicalNotes: '',
           dietaryIntolerances: [],
           dietaryNotes: '',
-          adminNotes: `Alta desde solicitud web: ${inq.message}`,
+          adminNotes: `Alta desde solicitud web (clave temp.: Shaleta2027): ${inq.message}`,
           active: true,
           createdAt: now.toISOString(),
         };
@@ -1150,7 +1156,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ),
         };
       });
-      toast('Solicitud convertida en alumna activa de Shaleta.', 'success');
+      toast('Alumna dada de alta en Shaleta (clave temporal: Shaleta2027).', 'success');
     },
     [toast]
   );

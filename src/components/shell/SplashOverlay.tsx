@@ -5,6 +5,7 @@ import {
   Compass,
   Crown,
   Flower2,
+  Lock,
   Sparkles,
   UserCheck,
   Volume2,
@@ -22,6 +23,8 @@ interface SplashOverlayProps {
   onEnterRole: (role: AppRole) => void;
 }
 
+const ADMIN_DEMO_PIN = '2027';
+
 export const SplashOverlay: React.FC<SplashOverlayProps> = ({
   initialPhase = 'preloader',
   onEnterRole,
@@ -34,6 +37,9 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [externalAuthUrl, setExternalAuthUrl] = useState<string | null>(null);
+  const [adminPinOpen, setAdminPinOpen] = useState(false);
+  const [adminPin, setAdminPin] = useState('');
+  const [adminPinError, setAdminPinError] = useState(false);
 
   useEffect(() => {
     if (phase !== 'preloader') return;
@@ -43,13 +49,34 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     return () => window.clearTimeout(timer);
   }, [phase]);
 
-  const handleSelectProfile = async (selectedRole: AppRole) => {
+  const enterRoleWithAudio = async (selectedRole: AppRole) => {
     if (musicEnabled && !playing) {
       await startWithPreset('rain');
     } else if (!musicEnabled && playing) {
       await togglePlay();
     }
     onEnterRole(selectedRole);
+  };
+
+  const handleSelectProfile = async (selectedRole: AppRole) => {
+    if (selectedRole === 'ADMIN') {
+      setAdminPin('');
+      setAdminPinError(false);
+      setAdminPinOpen(true);
+      return;
+    }
+    await enterRoleWithAudio(selectedRole);
+  };
+
+  const handleAdminPinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (adminPin.trim() === ADMIN_DEMO_PIN) {
+      setAdminPinOpen(false);
+      setAdminPinError(false);
+      await enterRoleWithAudio('ADMIN');
+    } else {
+      setAdminPinError(true);
+    }
   };
 
   const handleGoogleSignIn = async () => {
@@ -324,6 +351,77 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
                 )}
               </div>
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Admin PIN Modal (2027) so students cannot snoop into Laura's dashboard */}
+      <AnimatePresence>
+        {adminPinOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-30 bg-ink-obsidian/55 backdrop-blur-sm flex items-center justify-center p-5"
+          >
+            <motion.form
+              onSubmit={handleAdminPinSubmit}
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              className="w-full max-w-[310px] p-5 rounded-3xl bg-linen-ivory border border-sand shadow-warm space-y-4"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-ochre-soft border border-ochre/30 text-ochre-deep flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-serif text-[20px] leading-tight text-ink-obsidian">
+                    {lang === 'ca' ? 'Accés Laura · Directora' : 'Acceso Laura · Directora'}
+                  </h3>
+                  <p className="text-[11px] text-ink-stone">
+                    {lang === 'ca' ? 'Introdueix el codi d’accés' : 'Introduce el código de acceso'}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  autoFocus
+                  value={adminPin}
+                  onChange={(e) => {
+                    setAdminPin(e.target.value);
+                    setAdminPinError(false);
+                  }}
+                  placeholder="••••"
+                  className="w-full text-center tracking-[0.45em] text-[20px] font-semibold rounded-2xl bg-linen-canvas border border-sand px-4 py-3 text-ink-obsidian focus:outline-none focus:border-terracotta"
+                />
+                {adminPinError && (
+                  <p className="text-[11px] text-clay text-center mt-1.5 font-medium">
+                    {lang === 'ca' ? 'Codi incorrecte. Torna-ho a provar.' : 'Código incorrecto. Inténtalo de nuevo.'}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdminPinOpen(false)}
+                  className="flex-1 py-2.5 rounded-full bg-travertine border border-sand text-[12px] font-semibold text-ink-earth"
+                >
+                  {lang === 'ca' ? 'Cancel·lar' : 'Cancelar'}
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-full bg-ink-obsidian text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
+                >
+                  {lang === 'ca' ? 'Entrar' : 'Entrar'}
+                </button>
+              </div>
+            </motion.form>
           </motion.div>
         )}
       </AnimatePresence>

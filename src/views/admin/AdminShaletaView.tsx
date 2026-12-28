@@ -172,27 +172,40 @@ export const AdminShaletaView: React.FC = () => {
         const { upcoming, recentCompleted } = filterVisibleRegularSessions(state.sessions);
         const renderSessCard = (sess: RegularSession, isPast = false) => {
           const injuries = sess.bookings.filter((b) => b.hasInjuryAlert).length;
+          const isCancelled = sess.status === 'CANCELLED_STUDIO';
           return (
             <button
               key={sess.id}
               type="button"
               onClick={() => setOpenSession(sess)}
               className={`w-full text-left p-3.5 rounded-2xl border shadow-card space-y-2 active:scale-[0.98] ${
-                isPast ? 'bg-linen-ivory/75 border-sand/70' : 'bg-linen-ivory border-sand'
+                isCancelled
+                  ? 'bg-clay-soft/45 border-clay/40 border-dashed opacity-85'
+                  : isPast
+                    ? 'bg-linen-ivory/75 border-sand/70'
+                    : 'bg-linen-ivory border-sand'
               }`}
             >
               <div className="flex items-start justify-between">
                 <div>
                   <p className="text-[10px] uppercase tracking-wider font-semibold text-terracotta">
                     {sess.dayOfWeek === 'TUE' ? 'Martes' : 'Jueves'} · {sess.startTime}–{sess.endTime}
-                    {isPast ? ' · Realizada' : ''}
+                    {isCancelled ? ' · Anulada (toca para reactivar)' : isPast ? ' · Realizada' : ''}
                   </p>
-                  <p className="text-[14px] font-semibold text-ink-obsidian tabular-nums">{sess.dateKey}</p>
+                  <p className={`text-[14px] font-semibold tabular-nums ${isCancelled ? 'line-through text-ink-stone' : 'text-ink-obsidian'}`}>
+                    {sess.dateKey}
+                  </p>
                   <p className="text-[11px] text-ink-stone">{sess.notes}</p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-eucalyptus-soft text-eucalyptus-deep text-[11px] font-bold tabular-nums">
-                  {sess.occupiedCount}/{sess.capacity}
-                </span>
+                {isCancelled ? (
+                  <span className="px-2.5 py-1 rounded-full bg-clay-soft text-clay text-[10px] font-bold">
+                    Anulada
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full bg-eucalyptus-soft text-eucalyptus-deep text-[11px] font-bold tabular-nums">
+                    {sess.occupiedCount}/{sess.capacity}
+                  </span>
+                )}
               </div>
               {injuries > 0 && (
                 <p className="text-[11px] text-ochre-deep inline-flex items-center gap-1">

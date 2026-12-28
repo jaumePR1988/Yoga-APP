@@ -135,28 +135,66 @@ class AmbientYogaAudioEngine {
       rainNoise.start();
       this.activeNodes.push(rainNoise, rainFilter, rainGain);
 
-      // Sparse, gentle felt-piano / harp notes in warm Fmaj7 pentatonic
-      const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
-      let noteIdx = 0;
-      const playSoftNote = () => {
+      // Warm felt-piano notes in Fmaj7 / Cmaj9 (fast soft hammer attack, warm harmonic decay — no flute swell)
+      const chords: number[][] = [
+        [261.63, 329.63], // C4 + E4
+        [293.66, 392.0],  // D4 + G4
+        [220.0, 329.63],  // A3 + E4
+        [174.61, 261.63], // F3 + C4
+        [196.0, 293.66],  // G3 + D4
+        [261.63, 392.0],  // C4 + G4
+      ];
+      let chordIdx = 0;
+      const triggerPianoKey = (freq: number, startTime: number, vel: number) => {
+        if (!this.ctx || !this.presetGain) return;
+        const bodyOsc = this.ctx.createOscillator();
+        const overtoneOsc = this.ctx.createOscillator();
+        const keyFilter = this.ctx.createBiquadFilter();
+        const bodyGain = this.ctx.createGain();
+        const overtoneGain = this.ctx.createGain();
+        const env = this.ctx.createGain();
+
+        bodyOsc.type = 'triangle';
+        bodyOsc.frequency.setValueAtTime(freq, startTime);
+        overtoneOsc.type = 'sine';
+        overtoneOsc.frequency.setValueAtTime(freq * 2, startTime);
+
+        keyFilter.type = 'lowpass';
+        keyFilter.frequency.setValueAtTime(1600, startTime);
+        keyFilter.frequency.exponentialRampToValueAtTime(420, startTime + 2.4);
+
+        bodyGain.gain.value = 0.78;
+        overtoneGain.gain.value = 0.22;
+
+        // Fast felt hammer attack (16ms) + natural piano string decay
+        env.gain.setValueAtTime(0.0001, startTime);
+        env.gain.linearRampToValueAtTime(vel, startTime + 0.016);
+        env.gain.exponentialRampToValueAtTime(vel * 0.42, startTime + 0.55);
+        env.gain.exponentialRampToValueAtTime(0.0001, startTime + 3.8);
+
+        bodyOsc.connect(bodyGain);
+        overtoneOsc.connect(overtoneGain);
+        bodyGain.connect(keyFilter);
+        overtoneGain.connect(keyFilter);
+        keyFilter.connect(env);
+        env.connect(this.presetGain);
+
+        bodyOsc.start(startTime);
+        overtoneOsc.start(startTime);
+        bodyOsc.stop(startTime + 4.0);
+        overtoneOsc.stop(startTime + 4.0);
+      };
+
+      const playSoftPiano = () => {
         if (!this.ctx || !this.presetGain || !this.playing) return;
         const now = this.ctx.currentTime;
-        const freq = notes[noteIdx % notes.length];
-        noteIdx += 1 + Math.floor(Math.random() * 2);
-        const osc = this.ctx.createOscillator();
-        const env = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = freq;
-        env.gain.setValueAtTime(0.0001, now);
-        env.gain.linearRampToValueAtTime(0.045, now + 0.35);
-        env.gain.exponentialRampToValueAtTime(0.0001, now + 4.8);
-        osc.connect(env);
-        env.connect(this.presetGain);
-        osc.start(now);
-        osc.stop(now + 5.0);
+        const pair = chords[chordIdx % chords.length];
+        chordIdx += 1;
+        triggerPianoKey(pair[0], now, 0.075);
+        triggerPianoKey(pair[1], now + 0.42, 0.055);
       };
-      window.setTimeout(playSoftNote, 1200);
-      this.chimeTimer = window.setInterval(playSoftNote, 6500);
+      window.setTimeout(playSoftPiano, 900);
+      this.chimeTimer = window.setInterval(playSoftPiano, 5200);
     } else if (preset === 'gallecs') {
       // Soft Mediterranean breeze over grass + very subtle steady chord
       this.filter.frequency.setTargetAtTime(860, ctx.currentTime, 0.6);
