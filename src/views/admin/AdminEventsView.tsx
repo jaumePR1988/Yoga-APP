@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CloudRain,
+  Copy,
   ExternalLink,
   FileText,
   Home,
@@ -21,6 +22,7 @@ export const AdminEventsView: React.FC = () => {
   const {
     state,
     upsertEvent,
+    duplicateEvent,
     upsertRetreatHouse,
     deleteRetreatHouse,
     updateEventFinancialsConfig,
@@ -1114,6 +1116,18 @@ export const AdminEventsView: React.FC = () => {
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      duplicateEvent(activeEvent.id);
+                      setActiveEventId(null);
+                    }}
+                    className="w-full py-2.5 rounded-full bg-travertine border border-sand text-ink-obsidian text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-terracotta" />
+                    <span>Duplicar como nueva edición</span>
+                  </button>
                 </div>
               )}
             </div>

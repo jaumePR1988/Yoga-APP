@@ -44,6 +44,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
   const [photoCaption, setPhotoCaption] = useState('');
   const [photoCategory, setPhotoCategory] = useState<GalleryItem['category']>('SHALETA');
   const [photoUrl, setPhotoUrl] = useState('/images/hero-shaleta.jpg');
+  const [newClosureDate, setNewClosureDate] = useState('');
 
   useEffect(() => {
     setWa(state.settings.whatsappContactE164);
@@ -150,6 +151,61 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
           Guardar ajustes
         </button>
       </form>
+
+      {/* Studio Closures / Holidays Editor */}
+      <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
+        <h3 className="font-serif text-[20px] text-ink-obsidian">Festivos / Cierre del estudio</h3>
+        <div className="flex flex-wrap gap-1.5">
+          {state.settings.closures.length === 0 ? (
+            <span className="text-[11px] text-ink-stone">Sin festivos cargados.</span>
+          ) : (
+            state.settings.closures.map((d) => (
+              <span
+                key={d}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-travertine border border-sand text-[11px] font-medium tabular-nums text-ink-obsidian"
+              >
+                <span>{d}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateStudioSettings({
+                      ...state.settings,
+                      closures: state.settings.closures.filter((x) => x !== d),
+                    })
+                  }
+                  aria-label={`Quitar festivo ${d}`}
+                  className="text-ink-stone hover:text-clay font-bold"
+                >
+                  ×
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="date"
+            value={newClosureDate}
+            onChange={(e) => setNewClosureDate(e.target.value)}
+            className="flex-1 rounded-xl bg-linen-canvas border border-sand px-3 py-1.5 text-[12px] tabular-nums"
+          />
+          <button
+            type="button"
+            disabled={!newClosureDate}
+            onClick={() => {
+              if (!newClosureDate || state.settings.closures.includes(newClosureDate)) return;
+              updateStudioSettings({
+                ...state.settings,
+                closures: [...state.settings.closures, newClosureDate].sort(),
+              });
+              setNewClosureDate('');
+            }}
+            className="px-3.5 py-1.5 rounded-full bg-ink-obsidian text-linen-ivory text-[11px] font-semibold disabled:opacity-40"
+          >
+            Añadir
+          </button>
+        </div>
+      </div>
 
       {/* Gallery curation */}
       <div className="space-y-2.5">

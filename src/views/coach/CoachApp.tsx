@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Bell,
+  BellRing,
   CalendarDays,
+  CheckCheck,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -37,8 +39,11 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
     activeCoachId,
     authUser,
     toggleSessionCheckIn,
+    markAllSessionPresent,
+    updateSessionPracticeNote,
     toggleEventCheckIn,
     sendNotification,
+    toast,
   } = useAppState();
 
   const [activeTab, setActiveTab] = useState<'agenda' | 'students' | 'notices'>('agenda');
@@ -49,7 +54,32 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
   const [noticeGroup, setNoticeGroup] = useState('all-assigned');
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
+  const [practiceDraft, setPracticeDraft] = useState('');
   const mainRef = useRef<HTMLElement>(null);
+
+  const playSavasanaBell = () => {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [396, 792, 1188].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.14 / (idx + 1), now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.8);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 3.9);
+      });
+      toast('Campana Savasana.', 'calm');
+    } catch {
+      toast('Campana activada.', 'calm');
+    }
+  };
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -443,44 +473,103 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
         title={`Pasar lista · ${liveSession?.dateKey ?? ''}`}
         subtitle={`${liveSession?.occupiedCount ?? 0} / ${liveSession?.capacity ?? 14} asistentes`}
       >
-        {liveSession && (
-          <div className="space-y-2.5">
-            {liveSession.bookings.map((b) => (
-              <div
-                key={b.id}
-                className="p-3 rounded-2xl bg-linen-ivory border border-sand flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-ink-obsidian truncate">{b.studentName}</p>
-                  {b.hasInjuryAlert && (
-                    <p className="text-[11px] text-ochre-deep flex items-center gap-1 mt-0.5">
-                      <AlertTriangle className="w-3 h-3 shrink-0" />
-                      <span>{b.injurySafetyNote}</span>
-                    </p>
-                  )}
-                </div>
-                {b.status === 'ABSENCE_NOTIFIED' ? (
-                  <span className="px-2.5 py-1 rounded-full bg-clay-soft text-clay text-[10px] font-semibold shrink-0">
-                    Ausencia avisada
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => toggleSessionCheckIn(liveSession.id, b.id)}
-                    className={`px-3 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${
-                      b.status === 'ATTENDED'
-                        ? 'bg-eucalyptus text-linen-ivory'
-                        : 'bg-travertine border border-sand text-ink-earth'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{b.status === 'ATTENDED' ? 'Presente' : 'Marcar'}</span>
-                  </button>
-                )}
+        {liveSession && (() => {
+          const injuryList = liveSession.bookings.filter((b) => b.hasInjuryAlert);
+          return (
+            <div className="space-y-3.5">
+              {/* Quick toolbar: Mark all present + Savasana chime */}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => markAllSessionPresent(liveSession.id)}
+                  className="flex-1 py-2 rounded-full bg-eucalyptus text-linen-ivory text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  <span>Marcar todas presentes</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={playSavasanaBell}
+                  className="px-3.5 py-2 rounded-full bg-ochre-soft border border-ochre/35 text-ochre-deep text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>Cuenco</span>
+                </button>
               </div>
-            ))}
-          </div>
-        )}
+
+              {/* Before-class safety checklist (injuries only) */}
+              {injuryList.length > 0 && (
+                <div className="p-3 rounded-2xl bg-ochre-soft/80 border border-ochre/30 space-y-1">
+                  <p className="text-[10px] uppercase tracking-wider font-semibold text-ochre-deep flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Antes de empezar · {injuryList.length} adaptaciones hoy</span>
+                  </p>
+                  {injuryList.map((b) => (
+                    <p key={b.id} className="text-[11px] text-ink-obsidian">
+                      <strong>{b.studentName}:</strong> {b.injurySafetyNote}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {liveSession.bookings.map((b) => (
+                  <div
+                    key={b.id}
+                    className="p-3 rounded-2xl bg-linen-ivory border border-sand flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-ink-obsidian truncate">{b.studentName}</p>
+                      {b.hasInjuryAlert && (
+                        <p className="text-[11px] text-ochre-deep flex items-center gap-1 mt-0.5">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>{b.injurySafetyNote}</span>
+                        </p>
+                      )}
+                    </div>
+                    {b.status === 'ABSENCE_NOTIFIED' ? (
+                      <span className="px-2.5 py-1 rounded-full bg-clay-soft text-clay text-[10px] font-semibold shrink-0">
+                        Ausencia avisada
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleSessionCheckIn(liveSession.id, b.id)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${
+                          b.status === 'ATTENDED'
+                            ? 'bg-eucalyptus text-linen-ivory'
+                            : 'bg-travertine border border-sand text-ink-earth'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{b.status === 'ATTENDED' ? 'Presente' : 'Marcar'}</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Operational sequence note */}
+              <div className="p-3 rounded-2xl bg-travertine border border-sand space-y-2">
+                <p className="text-[11px] font-semibold text-ink-obsidian">Nota de secuencia trabajada</p>
+                <textarea
+                  rows={2}
+                  value={practiceDraft}
+                  onChange={(e) => setPracticeDraft(e.target.value)}
+                  placeholder={liveSession.practiceNote || 'Ej. Vinyasa suave + apertura de caderas…'}
+                  className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => updateSessionPracticeNote(liveSession.id, practiceDraft.trim())}
+                  className="w-full py-2 rounded-full bg-ink-obsidian text-linen-ivory text-[11px] font-semibold active:scale-[0.98]"
+                >
+                  Guardar nota de práctica
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </BottomSheet>
 
       {/* Event Operational Sheet (ZERO financial data) */}

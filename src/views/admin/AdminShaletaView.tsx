@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AlertTriangle,
+  CalendarPlus,
+  CheckCheck,
   CheckCircle2,
   MessageCircle,
   Plus,
+  Search,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { useI18n } from '../../i18n/I18nContext';
@@ -18,6 +21,8 @@ export const AdminShaletaView: React.FC = () => {
   const {
     state,
     toggleSessionCheckIn,
+    markAllSessionPresent,
+    generateNextMonthSessions,
     addDropInToSession,
     addStudent,
     updateStudentAdmin,
@@ -25,6 +30,7 @@ export const AdminShaletaView: React.FC = () => {
 
   const [seg, setSeg] = useState<'sessions' | 'students' | 'stats'>('sessions');
   const [stuFilter, setStuFilter] = useState<'ALL' | 'PLAN_2_DAYS' | 'PLAN_1_DAY' | 'DROP_IN' | 'INJURY' | 'UNPAID'>('ALL');
+  const [stuQuery, setStuQuery] = useState('');
   const [openSession, setOpenSession] = useState<RegularSession | null>(null);
   const [openStudent, setOpenStudent] = useState<StudentRecord | null>(null);
   const [dropName, setDropName] = useState('');
@@ -45,6 +51,16 @@ export const AdminShaletaView: React.FC = () => {
   const [nInjury, setNInjury] = useState('');
 
   const filteredStudents = state.students.filter((s) => {
+    if (stuQuery.trim()) {
+      const q = stuQuery.trim().toLowerCase();
+      if (
+        !s.fullName.toLowerCase().includes(q) &&
+        !s.phoneE164.toLowerCase().includes(q) &&
+        !s.injuries.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
     if (stuFilter === 'PLAN_2_DAYS') return s.plan === 'PLAN_2_DAYS';
     if (stuFilter === 'PLAN_1_DAY') return s.plan === 'PLAN_1_DAY';
     if (stuFilter === 'DROP_IN') return s.plan === 'DROP_IN';
@@ -170,6 +186,14 @@ export const AdminShaletaView: React.FC = () => {
         };
         return (
           <div className="space-y-4">
+            <button
+              type="button"
+              onClick={generateNextMonthSessions}
+              className="w-full py-2.5 rounded-full bg-travertine border border-sand text-ink-obsidian text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-terracotta" />
+              <span>Generar sesiones M/J del mes siguiente</span>
+            </button>
             <div className="space-y-2.5">
               {upcoming.map((s) => renderSessCard(s, false))}
             </div>
@@ -199,6 +223,16 @@ export const AdminShaletaView: React.FC = () => {
               <Plus className="w-3.5 h-3.5" />
               <span>Nueva alumna</span>
             </button>
+          </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-ink-stone absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={stuQuery}
+              onChange={(e) => setStuQuery(e.target.value)}
+              placeholder="Buscar alumna por nombre, teléfono o lesión…"
+              className="w-full rounded-full bg-linen-ivory border border-sand pl-8 pr-3 py-2 text-[12px] focus:outline-none focus:border-terracotta"
+            />
           </div>
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
             {([
@@ -316,6 +350,14 @@ export const AdminShaletaView: React.FC = () => {
       >
         {liveSession && (
           <div className="space-y-4">
+            <button
+              type="button"
+              onClick={() => markAllSessionPresent(liveSession.id)}
+              className="w-full py-2 rounded-full bg-eucalyptus text-linen-ivory text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>Marcar todas presentes</span>
+            </button>
             <div className="space-y-2">
               {liveSession.bookings.map((b) => (
                 <div

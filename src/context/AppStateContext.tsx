@@ -107,6 +107,14 @@ interface AppContextValue {
 
   // Coach + Admin actions
   toggleSessionCheckIn: (sessionId: string, bookingId: string) => void;
+  markAllSessionPresent: (sessionId: string) => void;
+  updateSessionPracticeNote: (sessionId: string, practiceNote: string) => void;
+  generateNextMonthSessions: () => void;
+  updateStudentProfile: (
+    studentId: string,
+    patch: { phoneE164?: string; dietaryIntolerances?: string[]; dietaryNotes?: string }
+  ) => void;
+  duplicateEvent: (eventId: string) => void;
   toggleEventCheckIn: (eventId: string, participantId: string) => void;
   sendNotification: (notif: Omit<AppNotification, 'id' | 'read' | 'createdAt'>) => void;
   markAllNotificationsRead: () => void;
@@ -757,6 +765,186 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ),
     }));
   }, []);
+
+  const markAllSessionPresent = useCallback(
+    (sessionId: string) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === sessionId
+            ? {
+                ...s,
+                bookings: s.bookings.map((b) =>
+                  b.status === 'CONFIRMED'
+                    ? { ...b, status: 'ATTENDED', checkedInAt: nowIso }
+                    : b
+                ),
+              }
+            : s
+        ),
+      }));
+      toast('Todas las asistentes marcadas como presentes.', 'success');
+    },
+    [toast]
+  );
+
+  const updateSessionPracticeNote = useCallback(
+    (sessionId: string, practiceNote: string) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === sessionId ? { ...s, practiceNote } : s
+        ),
+      }));
+      toast('Nota de secuencia guardada.', 'success');
+    },
+    [toast]
+  );
+
+  const updateStudentProfile = useCallback(
+    (
+      studentId: string,
+      patch: { phoneE164?: string; dietaryIntolerances?: string[]; dietaryNotes?: string }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        students: prev.students.map((s) => (s.id === studentId ? { ...s, ...patch } : s)),
+      }));
+      toast('Perfil actualizado.', 'success');
+    },
+    [toast]
+  );
+
+  const generateNextMonthSessions = useCallback(() => {
+    setState((prev) => {
+      const now = new Date();
+      // Determine target month: next month after the latest existing session, or next calendar month
+      const latestDateKey = prev.sessions
+        .map((s) => s.dateKey)
+        .sort()
+        .slice(-1)[0];
+      let targetYear = now.getFullYear();
+      let targetMonth = now.getMonth() + 1; // 0-indexed next month
+      if (latestDateKey) {
+        const [ly, lm] = latestDateKey.split('-').map(Number);
+        if (ly && lm) {
+          targetYear = lm === 12 ? ly + 1 : ly;
+          targetMonth = lm === 12 ? 0 : lm; // next month (0-indexed)
+        }
+      } else if (targetMonth > 11) {
+        targetYear += 1;
+        targetMonth = 0;
+      }
+
+      const existingIds = new Set(prev.sessions.map((s) => s.id));
+      const closures = new Set(prev.settings.closures);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const ym = `${targetYear}-${pad(targetMonth + 1)}`;
+      const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+      const created: typeof prev.sessions = [];
+      let tueIdx = 0;
+      let thuIdx = 0;
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dt = new Date(targetYear, targetMonth, d);
+        const dow = dt.getDay();
+        if (dow !== 2 && dow !== 4) continue;
+        const dateKey = `${targetYear}-${pad(targetMonth + 1)}-${pad(d)}`;
+        if (existingIds.has(dateKey) || closures.has(dateKey)) continue;
+
+        const weekday = dow === 2 ? 'TUE' : 'THU';
+        const occurrence = weekday === 'TUE' ? ++tueIdx : ++thuIdx;
+        const isFifth = occurrence > 4;
+
+        // Pre-book active monthly students assigned to that day (up to 14 cap) unless 5th week
+        const bookings = isFifth
+          ? []
+          : prev.students
+              .filter(
+                (st) =>
+                  st.active &&
+                  (st.plan === 'PLAN_1_DAY' || st.plan === 'PLAN_2_DAYS') &&
+                  st.assignedDays.includes(weekday)
+              )
+              .slice(0, prev.settings.regularSchedule.capacity)
+              .map((st) => ({
+                id: `bk-${dateKey}-${st.id}`,
+                sessionId: dateKey,
+                studentId: st.id,
+                studentName: st.fullName,
+                studentPhoneE164: st.phoneE164,
+                bookingType: st.plan,
+                status: 'CONFIRMED' as const,
+                hasInjuryAlert: Boolean(st.injuries),
+                injurySafetyNote: st.injuries,
+                quotaConsumed: true,
+                isFifthWeekDropIn: false,
+                createdAt: new Date().toISOString(),
+              }));
+
+        created.push({
+          id: dateKey,
+          dateKey,
+          billingMonth: ym,
+          dayOfWeek: weekday,
+          startTime: prev.settings.regularSchedule.startTime,
+          endTime: '21:00',
+          coachId: 'coach-laura',
+          coachName: prev.settings.founderName,
+          capacity: prev.settings.regularSchedule.capacity,
+          occupiedCount: bookings.length,
+          confirmedCount: bookings.length,
+          pendingVerificationCount: 0,
+          status: 'SCHEDULED',
+          notes: isFifth ? '5ª semana del mes · clase suelta opcional (10 €)' : 'Práctica regular Shaleta',
+          bookings,
+        });
+      }
+
+      if (created.length === 0) return prev;
+      return {
+        ...prev,
+        sessions: [...prev.sessions, ...created].sort((a, b) => a.dateKey.localeCompare(b.dateKey)),
+      };
+    });
+    toast('Sesiones Martes y Jueves del mes siguiente generadas.', 'success');
+  }, [toast]);
+
+  const duplicateEvent = useCallback(
+    (eventId: string) => {
+      setState((prev) => {
+        const src = prev.events.find((e) => e.id === eventId);
+        if (!src) return prev;
+        const newId = `evt-${Date.now()}`;
+        const clone: StudioEvent = {
+          ...src,
+          id: newId,
+          title: `${src.title} (Nueva edición)`,
+          status: 'OPEN',
+          confirmedCount: 0,
+          pendingVerificationCount: 0,
+          occupiedCount: 0,
+          participants: [],
+          participantBilling: {},
+          rooms: src.rooms.map((r) => ({ ...r, assignedParticipantIds: [] })),
+          expenses: src.expenses.map((ex, idx) => ({
+            ...ex,
+            id: `ex-${Date.now()}-${idx}`,
+            paidAmountCents: 0,
+            paymentStatus: 'PENDING',
+          })),
+          createdAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          events: [clone, ...prev.events],
+        };
+      });
+      toast('Evento duplicado como nueva plantilla.', 'success');
+    },
+    [toast]
+  );
 
   const toggleEventCheckIn = useCallback((eventId: string, participantId: string) => {
     setState((prev) => ({
@@ -1766,6 +1954,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateParticipantIntolerances,
       submitPrivateInquiry,
       toggleSessionCheckIn,
+      markAllSessionPresent,
+      updateSessionPracticeNote,
+      generateNextMonthSessions,
+      updateStudentProfile,
+      duplicateEvent,
       toggleEventCheckIn,
       sendNotification,
       markAllNotificationsRead,
@@ -1817,6 +2010,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateParticipantIntolerances,
       submitPrivateInquiry,
       toggleSessionCheckIn,
+      markAllSessionPresent,
+      updateSessionPracticeNote,
+      generateNextMonthSessions,
+      updateStudentProfile,
+      duplicateEvent,
       toggleEventCheckIn,
       sendNotification,
       markAllNotificationsRead,

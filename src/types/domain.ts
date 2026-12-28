@@ -165,6 +165,7 @@ export interface RegularSession {
   pendingVerificationCount: number;
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED_HOLIDAY' | 'CANCELLED_STUDIO';
   notes: string;
+  practiceNote?: string;
   bookings: SessionBooking[];
 }
 

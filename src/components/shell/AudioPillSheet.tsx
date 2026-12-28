@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pause, Play, Volume2, VolumeX, Waves } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Pause, Play, Volume2, VolumeX, Waves, Wind } from 'lucide-react';
 import { useYogaAudio } from '../../audio/AudioContext';
 import type { AudioPresetId } from '../../audio/ambientAudioEngine';
 import { useI18n } from '../../i18n/I18nContext';
@@ -38,6 +38,30 @@ export const AudioControlSheet: React.FC = () => {
   const { playing, preset, volume, sheetOpen, setSheetOpen, togglePlay, selectPreset, changeVolume } =
     useYogaAudio();
   const { t } = useI18n();
+  const [breathActive, setBreathActive] = useState(false);
+  const [breathSec, setBreathSec] = useState(0);
+
+  useEffect(() => {
+    if (!breathActive || !sheetOpen) return;
+    const id = window.setInterval(() => {
+      setBreathSec((s) => (s + 1) % 14); // 4s Inhala + 4s Mantén + 6s Exhala = 14s cycle
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [breathActive, sheetOpen]);
+
+  useEffect(() => {
+    if (!sheetOpen) {
+      setBreathActive(false);
+      setBreathSec(0);
+    }
+  }, [sheetOpen]);
+
+  const breathPhase =
+    breathSec < 4
+      ? { label: 'Inhala suave', count: 4 - breathSec }
+      : breathSec < 8
+        ? { label: 'Mantén en calma', count: 8 - breathSec }
+        : { label: 'Exhala despacio', count: 14 - breathSec };
 
   const presets: AudioPresetId[] = ['bowls', 'gallecs', 'shaleta'];
   const presetBackdrop: Record<AudioPresetId, string> = {
@@ -64,7 +88,7 @@ export const AudioControlSheet: React.FC = () => {
           />
           <div className="absolute inset-0 bg-linen-ivory/72 backdrop-blur-[1.5px]" />
           <div className="relative z-10 flex items-center justify-center w-24 h-24">
-            {playing && (
+            {(playing || breathActive) && (
               <span className="absolute inset-0 rounded-full bg-eucalyptus-soft/90 border border-eucalyptus/35 animate-breathe" />
             )}
             <button
@@ -82,7 +106,39 @@ export const AudioControlSheet: React.FC = () => {
               )}
             </button>
           </div>
-          <p className="relative z-10 text-[11px] font-medium text-ink-earth mt-2">{t.audio.breathe}</p>
+          {breathActive ? (
+            <div className="relative z-10 mt-2 text-center">
+              <p className="font-serif text-[20px] text-ink-obsidian leading-tight">
+                {breathPhase.label} · <span className="tabular-nums text-eucalyptus-deep">{breathPhase.count}s</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBreathActive(false);
+                  setBreathSec(0);
+                }}
+                className="mt-1.5 text-[10px] uppercase tracking-wider font-semibold text-ink-stone underline"
+              >
+                Detener guía 4-4-6
+              </button>
+            </div>
+          ) : (
+            <div className="relative z-10 mt-2 flex flex-col items-center gap-1.5">
+              <p className="text-[11px] font-medium text-ink-earth">{t.audio.breathe}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBreathSec(0);
+                  setBreathActive(true);
+                  if (!playing) togglePlay();
+                }}
+                className="px-3 py-1 rounded-full bg-linen-ivory/90 border border-sand text-[10px] font-semibold text-eucalyptus-deep inline-flex items-center gap-1 active:scale-95"
+              >
+                <Wind className="w-3 h-3" />
+                <span>Respiración guiada 4-4-6</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 3 Organic presets */}

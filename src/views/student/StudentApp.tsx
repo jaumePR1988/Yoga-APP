@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Bell,
   CalendarDays,
+  CalendarPlus,
   Camera,
   CheckCircle2,
   Compass,
@@ -15,16 +16,19 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  Receipt,
   User,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { useAppState } from '../../context/AppStateContext';
 import { changeUserPassword, signOutUser } from '../../firebase/auth';
 import { formatEur } from '../../domain/financeMath';
+import { downloadIcsEvent } from '../../domain/calendarExport';
 import {
   buildWhatsAppUrl,
   calculateEffectiveMonth,
   checkRegularBookingEligibility,
+  daysUntilDate,
   filterVisibleRegularSessions,
   getMonthlyQuotaCap,
   getMonthLabel,
@@ -56,6 +60,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     requestPlanChange,
     updateStudentHealth,
     updateStudentAvatar,
+    updateStudentProfile,
     notifySundayAbsenceNoRefund,
     requestSundayTransfer,
     updateParticipantIntolerances,
@@ -97,9 +102,11 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
   const [keptDay, setKeptDay] = useState<Weekday>('TUE');
   const [changeReason, setChangeReason] = useState('');
 
-  // Health notes state
+  // Health & personal profile drafts
   const [injuriesDraft, setInjuriesDraft] = useState(activeStudent.injuries);
   const [medDraft, setMedDraft] = useState(activeStudent.medicalNotes);
+  const [phoneDraft, setPhoneDraft] = useState(activeStudent.phoneE164);
+  const [profileDietDraft, setProfileDietDraft] = useState<string[]>(activeStudent.dietaryIntolerances);
 
   // Dossier intolerance editor
   const [dietDraft, setDietDraft] = useState<string[]>([]);
@@ -112,8 +119,17 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
   useEffect(() => {
     setInjuriesDraft(activeStudent.injuries);
     setMedDraft(activeStudent.medicalNotes);
+    setPhoneDraft(activeStudent.phoneE164);
+    setProfileDietDraft(activeStudent.dietaryIntolerances);
     setChangeKind(activeStudent.plan === 'PLAN_1_DAY' ? 'UPGRADE_1_TO_2' : 'DOWNGRADE_2_TO_1');
-  }, [activeStudent.id, activeStudent.injuries, activeStudent.medicalNotes, activeStudent.plan]);
+  }, [
+    activeStudent.id,
+    activeStudent.injuries,
+    activeStudent.medicalNotes,
+    activeStudent.phoneE164,
+    activeStudent.dietaryIntolerances,
+    activeStudent.plan,
+  ]);
 
   const showLastWeekReminder =
     (isLastWeekOfMonth() || lastWeekPreview) &&
@@ -136,6 +152,18 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     [state.sessions]
   );
 
+  const nextBookedSession = useMemo(
+    () =>
+      visibleSessions.upcoming.find((s) =>
+        s.bookings.some(
+          (b) =>
+            b.studentId === activeStudent.id &&
+            (b.status === 'CONFIRMED' || b.status === 'PENDING_VERIFICATION')
+        )
+      ) ?? null,
+    [visibleSessions.upcoming, activeStudent.id]
+  );
+
   const sundayEvents = state.events.filter(
     (e) => (e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS') && e.status !== 'CANCELLED'
   );
@@ -149,6 +177,26 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
         e.participants.some((p) => p.userId === activeStudent.id && p.rosterStatus !== 'CANCELLED')
       ),
     [state.events, activeStudent.id]
+  );
+
+  const pendingEventBalances = useMemo(
+    () =>
+      myEnrolledEvents
+        .map((evt) => {
+          const me = evt.participants.find((p) => p.userId === activeStudent.id);
+          const bill = me ? evt.participantBilling[me.id] : undefined;
+          return bill && bill.balanceDueCents > 0 ? { evt, bill } : null;
+        })
+        .filter((x): x is { evt: StudioEvent; bill: StudioEvent['participantBilling'][string] } => Boolean(x)),
+    [myEnrolledEvents, activeStudent.id]
+  );
+
+  const myReceipts = useMemo(
+    () =>
+      state.paymentSubmissions.filter(
+        (p) => p.userId === activeStudent.id || p.studentName === activeStudent.fullName
+      ),
+    [state.paymentSubmissions, activeStudent.id, activeStudent.fullName]
   );
 
   const effPreview = calculateEffectiveMonth(new Date());
@@ -288,6 +336,58 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
           >
             {activeTab === 'home' && (
               <>
+                {/* Tu próxima práctica hero card */}
+                {nextBookedSession && (() => {
+                  const dLeft = daysUntilDate(nextBookedSession.dateKey);
+                  const countdownLabel =
+                    dLeft <= 0 ? 'Hoy' : dLeft === 1 ? 'Mañana' : `En ${dLeft} días`;
+                  return (
+                    <div className="p-4 rounded-3xl bg-linen-ivory border border-sand shadow-card space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-eucalyptus-soft text-eucalyptus-deep text-[10px] font-semibold uppercase tracking-wider">
+                            Tu próxima práctica · {countdownLabel}
+                          </span>
+                          <h2 className="font-serif text-[23px] leading-tight text-ink-obsidian mt-1.5">
+                            {nextBookedSession.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {nextBookedSession.startTime}–{nextBookedSession.endTime}
+                          </h2>
+                          <p className="text-[11px] text-ink-stone tabular-nums mt-0.5">
+                            {nextBookedSession.dateKey} · {state.settings.studioLocation.exactName}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadIcsEvent({
+                              id: `shaleta-${nextBookedSession.id}`,
+                              title: `Yoga Shaleta · ${nextBookedSession.dayOfWeek === 'TUE' ? 'Martes' : 'Jueves'}`,
+                              description: nextBookedSession.notes,
+                              location: state.settings.studioLocation.address,
+                              dateKey: nextBookedSession.dateKey,
+                              startTime: nextBookedSession.startTime,
+                              endTime: nextBookedSession.endTime,
+                            });
+                            toast('Añadido al calendario (.ics).', 'success');
+                          }}
+                          className="flex-1 py-2 rounded-full bg-travertine border border-sand text-[11px] font-semibold text-ink-obsidian inline-flex items-center justify-center gap-1.5 active:scale-95"
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5 text-terracotta" />
+                          <span>Al calendario</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAbsenceTarget(nextBookedSession)}
+                          className="px-3.5 py-2 rounded-full border border-clay/30 bg-clay-soft/60 text-[11px] font-semibold text-clay active:scale-95"
+                        >
+                          Avisar ausencia
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Automatic last-week-of-month payment reminder */}
                 {showLastWeekReminder && (
                   <div className="p-4 rounded-2xl bg-ochre-soft border border-ochre/35 space-y-2.5">
@@ -315,6 +415,38 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                       className="w-full py-2.5 rounded-full bg-ochre text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
                     >
                       Pagar cuota siguiente ({formatEur(activeStudent.monthlyPriceCents)})
+                    </button>
+                  </div>
+                )}
+
+                {/* Pending Retreat / Workshop balance banner */}
+                {pendingEventBalances.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-linen-ivory border border-ochre/35 flex items-center justify-between gap-2.5 shadow-card">
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider font-semibold text-ochre-deep">
+                        Saldo pendiente · {pendingEventBalances[0].evt.title}
+                      </p>
+                      <p className="text-[12px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
+                        Resto por abonar: {formatEur(pendingEventBalances[0].bill.balanceDueCents)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { evt, bill } = pendingEventBalances[0];
+                        onCheckout({
+                          title: `Resto pendiente · ${evt.title}`,
+                          targetType:
+                            evt.kind === 'RETREAT' ? 'RETREAT_BALANCE' : 'ARTE_Y_ASANA_BALANCE',
+                          targetId: evt.id,
+                          amountCents: bill.balanceDueCents,
+                          totalAgreedCents: bill.agreedPriceCents + bill.roomSupplementCents,
+                          isBalancePayment: true,
+                        });
+                      }}
+                      className="px-3.5 py-2 rounded-full bg-terracotta text-linen-ivory text-[11px] font-semibold shrink-0 active:scale-95"
+                    >
+                      Pagar resto
                     </button>
                   </div>
                 )}
@@ -896,6 +1028,82 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                     Guardar notas de salud
                   </button>
                 </div>
+
+                {/* Editable phone & general intolerances */}
+                <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
+                  <h3 className="text-[13px] font-semibold text-ink-obsidian">Contacto e intolerancias</h3>
+                  <input
+                    type="tel"
+                    value={phoneDraft}
+                    onChange={(e) => setPhoneDraft(e.target.value)}
+                    placeholder="Teléfono WhatsApp (+34...)"
+                    className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {INTOLERANCE_OPTIONS.map((opt) => {
+                      const active = profileDietDraft.includes(opt);
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() =>
+                            setProfileDietDraft((curr) =>
+                              active ? curr.filter((x) => x !== opt) : [...curr, opt]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] border ${
+                            active
+                              ? 'bg-terracotta-soft border-terracotta/50 text-terracotta-dark font-semibold'
+                              : 'bg-linen-canvas border-sand text-ink-earth'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStudentProfile(activeStudent.id, {
+                        phoneE164: phoneDraft.trim() || activeStudent.phoneE164,
+                        dietaryIntolerances: profileDietDraft,
+                      })
+                    }
+                    className="w-full py-2 rounded-full bg-travertine border border-sand text-ink-obsidian text-[12px] font-semibold active:scale-[0.98]"
+                  >
+                    Guardar contacto y preferencias
+                  </button>
+                </div>
+
+                {/* Personal Receipts History */}
+                {myReceipts.length > 0 && (
+                  <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-2">
+                    <h3 className="text-[13px] font-semibold text-ink-obsidian flex items-center gap-1.5">
+                      <Receipt className="w-4 h-4 text-terracotta" />
+                      <span>Mis pagos y recibos</span>
+                    </h3>
+                    <div className="space-y-1.5">
+                      {myReceipts.slice(0, 5).map((r) => (
+                        <div
+                          key={r.referenceCode}
+                          className="p-2.5 rounded-xl bg-linen-canvas border border-sand/60 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink-obsidian truncate">{r.targetLabel}</p>
+                            <p className="text-[10px] font-mono text-ink-stone">{r.referenceCode}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="font-bold tabular-nums text-ink-obsidian">{formatEur(r.amountCents)}</p>
+                            <p className={`text-[10px] font-semibold ${r.status === 'VERIFIED_PAID' ? 'text-eucalyptus-deep' : 'text-ochre-deep'}`}>
+                              {r.status === 'VERIFIED_PAID' ? 'Pagado' : 'Pendiente'}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Language, Normativa, WhatsApp, Logout */}
                 <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-3">

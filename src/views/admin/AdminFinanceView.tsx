@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, Plus, Trash2 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { aggregateFinanceEntries, formatEur } from '../../domain/financeMath';
+import { downloadFinanceCsv } from '../../domain/calendarExport';
 import { getMonthLabel } from '../../domain/quotaRules';
 import { useI18n } from '../../i18n/I18nContext';
 import type { FinanceEntry } from '../../types/domain';
@@ -16,7 +17,7 @@ function shiftYearMonth(ym: string, deltaMonths: number): string {
 
 export const AdminFinanceView: React.FC = () => {
   const { lang } = useI18n();
-  const { state, addFinanceEntry, toggleFinanceEntryPaid, deleteFinanceEntry } = useAppState();
+  const { state, addFinanceEntry, toggleFinanceEntryPaid, deleteFinanceEntry, toast } = useAppState();
   const [period, setPeriod] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
   const [selectedMonth, setSelectedMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
   const [statusFilter, setStatusFilter] = useState<'PAID' | 'ALL' | 'PENDING'>('PAID');
@@ -269,14 +270,31 @@ export const AdminFinanceView: React.FC = () => {
           </h3>
           <p className="text-[10px] text-ink-stone">Toca el estado para actualizar el balance al instante</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="px-3 py-1.5 rounded-full bg-terracotta text-linen-ivory text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Añadir</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              downloadFinanceCsv(
+                visibleEntries,
+                period === 'MONTHLY' ? selectedMonth : String(selectedYear)
+              );
+              toast('CSV contable descargado.', 'success');
+            }}
+            aria-label="Exportar CSV"
+            className="px-2.5 py-1.5 rounded-full bg-travertine border border-sand text-ink-obsidian text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="px-3 py-1.5 rounded-full bg-terracotta text-linen-ivory text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Añadir</span>
+          </button>
+        </div>
       </div>
 
       {visibleEntries.length === 0 ? (

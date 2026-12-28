@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  CalendarPlus,
   ExternalLink,
   FileText,
   MapPin,
   MessageCircle,
+  Share2,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -13,6 +15,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { useAppState } from '../../context/AppStateContext';
 import { formatEur } from '../../domain/financeMath';
 import { buildWhatsAppUrl } from '../../domain/quotaRules';
+import { downloadIcsEvent, shareEventNative } from '../../domain/calendarExport';
 import type { StudioEvent } from '../../types/domain';
 import { BottomSheet } from '../shell/BottomSheet';
 import type { CheckoutPayload } from '../shell/HybridCheckoutSheet';
@@ -31,7 +34,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
   isEnrolled = false,
 }) => {
   const { t } = useI18n();
-  const { state, submitPrivateInquiry } = useAppState();
+  const { state, submitPrivateInquiry, toast } = useAppState();
 
   const [inqType, setInqType] = useState<'PRIVATE_WORKSHOP' | 'PRIVATE_CLASS'>('PRIVATE_WORKSHOP');
   const [reqName, setReqName] = useState('');
@@ -48,6 +51,28 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
   const isSunday = event.kind === 'SUNDAY_INDOOR' || event.kind === 'SUNDAY_GALLECS';
   const isPrivate = event.kind === 'PRIVATE_EVENT';
   const showExactLocation = event.locationVisibility === 'PUBLIC' || isEnrolled;
+
+  const handleShare = async () => {
+    const res = await shareEventNative({
+      title: `${event.title} · Shaleta`,
+      text: `${event.summary} (${event.startDate} · ${event.startTime})`,
+    });
+    if (res === 'copied') toast('Enlace copiado para compartir.', 'success');
+  };
+
+  const handleAddIcs = () => {
+    downloadIcsEvent({
+      id: event.id,
+      title: `${event.title} · Shaleta`,
+      description: event.summary,
+      location: showExactLocation ? event.location.exactName : event.location.publicArea,
+      dateKey: event.startDate,
+      endDateKey: event.endDate,
+      startTime: event.startTime,
+      endTime: event.endTime,
+    });
+    toast('Archivo de calendario (.ics) descargado.', 'success');
+  };
 
   const handleInquirySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +119,26 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
               {t.common.noCancellation}
             </span>
           )}
+          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+            {!isPrivate && (
+              <button
+                type="button"
+                onClick={handleAddIcs}
+                aria-label="Añadir al calendario"
+                className="w-8 h-8 rounded-full bg-linen-ivory/90 text-ink-obsidian backdrop-blur flex items-center justify-center shadow-sm active:scale-95"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleShare}
+              aria-label="Compartir evento"
+              className="w-8 h-8 rounded-full bg-linen-ivory/90 text-ink-obsidian backdrop-blur flex items-center justify-center shadow-sm active:scale-95"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
           {!isPrivate && (
             <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-ink-obsidian/75 text-linen-ivory text-[11px] font-semibold tabular-nums backdrop-blur">
               {formatEur(event.priceCents)}
