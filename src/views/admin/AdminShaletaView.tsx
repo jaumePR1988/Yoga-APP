@@ -470,24 +470,24 @@ export const AdminShaletaView: React.FC = () => {
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 <input
                   type="date"
                   value={editSessDate}
                   onChange={(e) => setEditSessDate(e.target.value)}
-                  className="col-span-3 rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[12px] tabular-nums"
+                  className="col-span-2 rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[12px] tabular-nums"
                 />
                 <input
                   type="time"
                   value={editSessStart}
                   onChange={(e) => setEditSessStart(e.target.value)}
-                  className="col-span-1.5 rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                  className="rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
                 />
                 <input
                   type="time"
                   value={editSessEnd}
                   onChange={(e) => setEditSessEnd(e.target.value)}
-                  className="col-span-1.5 rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                  className="rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
                 />
               </div>
               <input
