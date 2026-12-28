@@ -1,0 +1,208 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --linen-logo: #E9E7DA;
+  --linen-canvas: #F6F4EC;
+  --ivory-card: #FDFCF8;
+  --travertine-soft: #EFECE2;
+  --sand-border: #DDD7C7;
+  --oak-warm: #B89B7A;
+  --terracotta: #B86B52;
+  --terracotta-dark: #96523C;
+  --terracotta-soft: #F3E3DC;
+  --eucalyptus: #6E8268;
+  --eucalyptus-deep: #4B5D46;
+  --eucalyptus-soft: #E8EFE6;
+  --amber-ochre: #B98236;
+  --amber-soft: #F7EFE1;
+  --clay-alert: #A94D42;
+  --clay-soft: #F7E6E4;
+  --ink-obsidian: #181613;
+  --ink-earth: #5B544C;
+  --ink-stone: #6F685E;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--ink-obsidian);
+    background-color: var(--linen-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle cotton-linen paper grain overlay */
+.linen-grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  z-index: 40;
+}
+
+/* Desktop zen bamboo & travertine gallery backdrop */
+.studio-backdrop {
+  background-color: #E5E1D4;
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(246, 244, 236, 0.42) 0%, rgba(233, 231, 218, 0.62) 60%, rgba(215, 209, 193, 0.78) 100%),
+    url('/images/bg-zen-bamboo.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* Frosted glass iOS chrome */
+.ios-glass {
+  background-color: rgba(246, 244, 236, 0.86);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+
+.ios-glass-strong {
+  background-color: rgba(253, 252, 248, 0.92);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* iPhone 16 Pro Titanium Bezel (inside @layer utilities for md: prefix support) */
+@layer utilities {
+  .iphone-bezel {
+    background: linear-gradient(145deg, #d2cdc1 0%, #8f897c 26%, #dbd6ca 50%, #7d776b 78%, #b9b3a6 100%);
+    box-shadow:
+      0 42px 92px -24px rgba(32, 26, 18, 0.36),
+      0 18px 36px -14px rgba(32, 26, 18, 0.22),
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.72),
+      inset 0 -1.5px 2.5px rgba(38, 30, 20, 0.42);
+  }
+}
+
+/* Safe area helpers for native iOS & Android PWA */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Signature logo open-frame motif */
+.open-frame {
+  position: relative;
+}
+.open-frame::before,
+.open-frame::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22%;
+  border-left: 1px solid #DDD7C7;
+  border-right: 1px solid #DDD7C7;
+  pointer-events: none;
+}
+.open-frame::before {
+  top: 0;
+  border-top: 1px solid #DDD7C7;
+}
+.open-frame::after {
+  bottom: 0;
+  border-bottom: 1px solid #DDD7C7;
+}
+
+/* Organic audio waveform bars */
+@keyframes wavePulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.wave-bar-1 {
+  animation: wavePulse 1.4s ease-in-out infinite;
+}
+.wave-bar-2 {
+  animation: wavePulse 1.1s ease-in-out 0.22s infinite;
+}
+.wave-bar-3 {
+  animation: wavePulse 1.5s ease-in-out 0.45s infinite;
+}
+
+@keyframes breatheRing {
+  0%, 100% {
+    transform: scale(0.88);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.85;
+  }
+}
+.animate-breathe {
+  animation: breatheRing 6s ease-in-out infinite;
+}
+
+/* Custom thin warm range slider */
+input[type='range'].shaleta-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: #DDD7C7;
+  outline: none;
+}
+input[type='range'].shaleta-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #B86B52;
+  border: 2px solid #FDFCF8;
+  box-shadow: 0 2px 6px rgba(42, 34, 24, 0.2);
+  cursor: pointer;
+}
+input[type='range'].shaleta-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #B86B52;
+  border: 2px solid #FDFCF8;
+  box-shadow: 0 2px 6px rgba(42, 34, 24, 0.2);
+  cursor: pointer;
+}

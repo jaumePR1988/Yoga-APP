@@ -1,0 +1,851 @@
+rules_version = '2';
+
+// Assumed Data Model (Shaleta — Laura Griera):
+//   studioSettings/public              -> Public studio metadata, schedule, pricing, normativa (NO profit targets/IBAN)
+//   studioSettings/private             -> Admin-only finance defaults, Bizum phone, IBAN
+//   users/{userId}                     -> Minimal role/active identity (NO PII/plan/billing)
+//   usersPrivate/{userId}              -> PII, tariff plan, quotas, injuries, dietary notes, adminNotes
+//   regularSessions/{sessionId}        -> Tue/Thu 20-21h sessions (capacity 14, coachId)
+//   sessionBookings/{bookingId}        -> Strictly operational roster (NO billing, NO tariff, NO paymentReference)
+//   retreatHouses/{houseId}            -> Rural houses/masías catalog (Admin-only)
+//   events/{eventId}                   -> Unified catalog (NO profit targets, NO expenses, restricted location masked)
+//   eventPrivateDetails/{eventId}      -> Exact ENROLLED_ONLY location pin (Admin, assigned Coach, enrolled owner)
+//   eventFinances/{eventId}            -> Event expenses/room cost/profit targets (Admin-only)
+//   eventParticipants/{participantId}  -> Strictly operational roster (NO billing, NO phoneE164)
+//   eventParticipantBilling/{pid}      -> Deposits, balances, paymentStatus, phoneE164 (Admin or owner ONLY)
+//   paymentSubmissions/{referenceCode} -> Bizum/Transfer verification queue & gateway logs (keyed by referenceCode)
+//   financeEntries/{entryId}           -> Consolidated monthly/annual P&L ledger (Admin-only)
+//   serviceInquiries/{inquiryId}       -> Private event & 1:1 yoga inquiries
+//   galleryItems/{itemId}              -> Curated studio photography
+//   notifications/{notifId}            -> Reminders, quorum alerts, coach group notices
+//   sundayVouchers/{voucherId}         -> Voucher credits issued on cancelled Sundays
+//
+// Access Matrix:
+//   isAdmin()   : single hardcoded verified email jpedragosar@gmail.com (email_verified == true)
+//   isCoach()   : users/{uid}.role == 'COACH' && active == true (ZERO PII/finance/billing/house access)
+//   isStudent() : users/{uid}.role == 'STUDENT' && active == true
+//   Public read : ONLY studioSettings/public, events (isPublic == true), galleryItems (published == true)
+//   Public create: ONLY serviceInquiries (strict hasOnly schema, status == 'NEW', no quotedAmountCents)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'jpedragosar@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isCoach() {
+      return isAuthenticated()
+        && userDocExists(request.auth.uid)
+        && userDoc(request.auth.uid).get('role', '') == 'COACH'
+        && userDoc(request.auth.uid).get('active', false) == true;
+    }
+
+    function isStudent() {
+      return isAuthenticated()
+        && userDocExists(request.auth.uid)
+        && userDoc(request.auth.uid).get('role', '') == 'STUDENT'
+        && userDoc(request.auth.uid).get('active', false) == true;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptionalList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems);
+    }
+
+    function isValidBilingual(obj) {
+      return obj is map
+        && obj.keys().hasAll(['es', 'ca'])
+        && obj.keys().hasOnly(['es', 'ca'])
+        && isValidString(obj.es, 400)
+        && isValidString(obj.ca, 400);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 1024
+        && (url.matches("^https://.*") || url.matches("^/[^/].*"));
+    }
+
+    function isValidPaymentStatus(st) {
+      return st in [
+        'UPCOMING',
+        'REMINDER_SENT',
+        'PENDING_VERIFICATION',
+        'PAID',
+        'PARTIAL',
+        'OVERDUE',
+        'REJECTED',
+        'REFUNDED',
+        'CREDIT_ISSUED',
+        'COVERED_BY_TRANSFER'
+      ];
+    }
+
+    function isValidLocationMap(loc) {
+      return loc is map
+        && loc.keys().hasAll(['publicArea', 'exactName', 'address', 'googleMapsUrl'])
+        && loc.keys().hasOnly(['publicArea', 'exactName', 'address', 'googleMapsUrl', 'accessNotes'])
+        && isValidString(loc.publicArea, 200)
+        && isValidString(loc.exactName, 200)
+        && isValidString(loc.address, 300)
+        && isValidUrl(loc.googleMapsUrl)
+        && isOptionalString(loc, 'accessNotes', 500);
+    }
+
+    function isValidPendingChange(pc) {
+      return pc == null
+        || (pc is map
+            && pc.keys().hasAll(['type', 'targetPlan', 'targetDays', 'requestedAt', 'effectiveMonth'])
+            && pc.keys().hasOnly(['type', 'targetPlan', 'targetDays', 'requestedAt', 'effectiveMonth', 'adminOverride', 'reason'])
+            && pc.type in ['DOWNGRADE_2_TO_1', 'CANCEL', 'UPGRADE_1_TO_2']
+            && pc.targetPlan in ['NONE', 'PLAN_1_DAY', 'PLAN_2_DAYS', 'DROP_IN']
+            && pc.targetDays is list && pc.targetDays.size() <= 2
+            && (pc.targetDays.size() == 0 || pc.targetDays.hasOnly(['TUE', 'THU']))
+            && isValidString(pc.requestedAt, 32)
+            && isValidString(pc.effectiveMonth, 16)
+            && isOptionalBool(pc, 'adminOverride')
+            && isOptionalString(pc, 'reason', 500));
+    }
+
+    function isValidTransferRequest(tr) {
+      return tr == null
+        || (tr is map
+            && tr.keys().hasAll(['friendName', 'friendPhoneE164', 'requestedAt', 'status'])
+            && tr.keys().hasOnly(['friendName', 'friendPhoneE164', 'friendDietaryNotes', 'requestedAt', 'status'])
+            && isValidString(tr.friendName, 120)
+            && isValidString(tr.friendPhoneE164, 32)
+            && isOptionalString(tr, 'friendDietaryNotes', 300)
+            && isValidString(tr.requestedAt, 64)
+            && tr.status in ['PENDING_ADMIN', 'APPROVED', 'REJECTED']);
+    }
+
+    // ------------------------------------------------------------------
+    // Strict Schema Validators
+    // ------------------------------------------------------------------
+
+    function isValidStudioPublicSettings(data, settingId) {
+      return settingId == 'public'
+        && data.keys().hasAll(['id', 'studioName', 'founderName'])
+        && data.keys().hasOnly([
+          'id', 'studioName', 'founderName', 'tagline', 'pricing', 'regularSchedule',
+          'whatsappContactE164', 'studioLocation', 'closures',
+          'normativaSections', 'updatedAt'
+        ])
+        && data.id == 'public'
+        && isValidString(data.studioName, 100)
+        && isValidString(data.founderName, 100)
+        && (!( 'tagline' in data ) || isValidBilingual(data.tagline))
+        && (!( 'pricing' in data ) || (data.pricing is map && data.pricing.keys().hasOnly(['plan1DayCents', 'plan2DaysCents', 'dropInCents'])))
+        && (!( 'regularSchedule' in data ) || (data.regularSchedule is map && data.regularSchedule.keys().hasOnly(['days', 'startTime', 'durationMin', 'capacity'])))
+        && isOptionalString(data, 'whatsappContactE164', 32)
+        && (!( 'studioLocation' in data ) || isValidLocationMap(data.studioLocation))
+        && isOptionalList(data, 'closures', 100)
+        && isOptionalList(data, 'normativaSections', 30)
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidStudioPrivateSettings(data, settingId) {
+      return settingId == 'private'
+        && data.keys().hasAll(['id', 'studioName', 'founderName'])
+        && data.keys().hasOnly([
+          'id', 'studioName', 'founderName', 'defaultRetreatMinProfitCents',
+          'bizumPhone', 'bankIban', 'bankHolder', 'updatedAt'
+        ])
+        && data.id == 'private'
+        && isValidString(data.studioName, 100)
+        && isValidString(data.founderName, 100)
+        && isOptionalInt(data, 'defaultRetreatMinProfitCents', 0, 10000000)
+        && isOptionalString(data, 'bizumPhone', 32)
+        && isOptionalString(data, 'bankIban', 64)
+        && isOptionalString(data, 'bankHolder', 120)
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'role'])
+        && data.keys().hasOnly(['uid', 'fullName', 'role', 'active', 'createdAt'])
+        && data.uid == userId
+        && isValidString(data.uid, 128)
+        && isValidString(data.fullName, 120)
+        && data.role in ['STUDENT', 'COACH', 'ADMIN']
+        && isOptionalBool(data, 'active')
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['ownerId', 'fullName', 'email'])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'email', 'phoneE164', 'plan', 'assignedDays',
+          'monthlyPriceCents', 'monthlyPaymentStatus', 'monthlyPaymentMonth',
+          'sessionsUsedByWeekday', 'bookedSessionIds', 'extraDropInSessionIds',
+          'pendingChange', 'injuries', 'medicalNotes', 'dietaryIntolerances',
+          'dietaryNotes', 'adminNotes', 'reminderSentAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isValidString(data.fullName, 120)
+        && isValidEmail(data.email)
+        && isOptionalString(data, 'phoneE164', 32)
+        && (!( 'plan' in data ) || data.plan in ['NONE', 'PLAN_1_DAY', 'PLAN_2_DAYS', 'DROP_IN'])
+        && isOptionalList(data, 'assignedDays', 2)
+        && isOptionalInt(data, 'monthlyPriceCents', 0, 1000000)
+        && (!( 'monthlyPaymentStatus' in data ) || isValidPaymentStatus(data.monthlyPaymentStatus))
+        && isOptionalString(data, 'monthlyPaymentMonth', 16)
+        && (!( 'sessionsUsedByWeekday' in data ) || (
+          data.sessionsUsedByWeekday is map
+          && data.sessionsUsedByWeekday.keys().hasOnly(['TUE', 'THU'])
+          && data.sessionsUsedByWeekday.get('TUE', 0) is int
+          && data.sessionsUsedByWeekday.get('TUE', 0) >= 0
+          && data.sessionsUsedByWeekday.get('TUE', 0) <= 10
+          && data.sessionsUsedByWeekday.get('THU', 0) is int
+          && data.sessionsUsedByWeekday.get('THU', 0) >= 0
+          && data.sessionsUsedByWeekday.get('THU', 0) <= 10
+        ))
+        && isOptionalList(data, 'bookedSessionIds', 60)
+        && isOptionalList(data, 'extraDropInSessionIds', 60)
+        && (!( 'pendingChange' in data ) || isValidPendingChange(data.pendingChange))
+        && isOptionalString(data, 'injuries', 1000)
+        && isOptionalString(data, 'medicalNotes', 2000)
+        && isOptionalList(data, 'dietaryIntolerances', 20)
+        && isOptionalString(data, 'dietaryNotes', 1000)
+        && isOptionalString(data, 'adminNotes', 2000)
+        && isOptionalString(data, 'reminderSentAt', 64)
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidRegularSession(data, sessionId) {
+      return data.keys().hasAll(['id', 'dateKey', 'capacity', 'status'])
+        && data.keys().hasOnly([
+          'id', 'dateKey', 'billingMonth', 'dayOfWeek', 'startTime', 'endTime',
+          'coachId', 'coachName', 'capacity', 'occupiedCount', 'confirmedCount',
+          'pendingVerificationCount', 'status', 'notes'
+        ])
+        && data.id == sessionId
+        && isValidString(data.dateKey, 20)
+        && isOptionalString(data, 'billingMonth', 16)
+        && (!( 'dayOfWeek' in data ) || data.dayOfWeek in ['TUE', 'THU'])
+        && isOptionalString(data, 'startTime', 16)
+        && isOptionalString(data, 'endTime', 16)
+        && isOptionalString(data, 'coachId', 128)
+        && isOptionalString(data, 'coachName', 120)
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 30
+        && isOptionalInt(data, 'occupiedCount', 0, 50)
+        && isOptionalInt(data, 'confirmedCount', 0, 50)
+        && isOptionalInt(data, 'pendingVerificationCount', 0, 50)
+        && data.status in ['SCHEDULED', 'COMPLETED', 'CANCELLED_HOLIDAY', 'CANCELLED_STUDIO']
+        && isOptionalString(data, 'notes', 500);
+    }
+
+    // Strictly ZERO billing, tariff, or paymentReference fields
+    function isValidSessionBooking(data, bookingId) {
+      return data.keys().hasAll(['id', 'sessionId', 'studentId', 'studentName', 'status'])
+        && data.keys().hasOnly([
+          'id', 'sessionId', 'studentId', 'studentName', 'status',
+          'hasInjuryAlert', 'injurySafetyNote', 'checkedInAt', 'createdAt'
+        ])
+        && data.id == bookingId
+        && isValidString(data.sessionId, 32)
+        && isValidString(data.studentId, 128)
+        && isValidString(data.studentName, 120)
+        && data.status in ['CONFIRMED', 'PENDING_VERIFICATION', 'ABSENCE_NOTIFIED', 'ATTENDED', 'NO_SHOW', 'CANCELLED_BY_STUDIO']
+        && isOptionalBool(data, 'hasInjuryAlert')
+        && isOptionalString(data, 'injurySafetyNote', 500)
+        && isOptionalString(data, 'checkedInAt', 64)
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidRetreatHouse(data, houseId) {
+      return data.keys().hasAll(['id', 'name', 'pricingModel'])
+        && data.keys().hasOnly([
+          'id', 'name', 'region', 'address', 'googleMapsUrl', 'contactName',
+          'contactPhoneE164', 'pricingModel', 'wholeHouseTotalCents',
+          'ratePerPersonCents', 'rateUnit', 'organizersPayPerPerson',
+          'maxCapacity', 'rooms', 'notes', 'imageUrl'
+        ])
+        && data.id == houseId
+        && isValidString(data.name, 150)
+        && isOptionalString(data, 'region', 120)
+        && isOptionalString(data, 'address', 300)
+        && (!( 'googleMapsUrl' in data ) || isValidUrl(data.googleMapsUrl))
+        && isOptionalString(data, 'contactName', 120)
+        && isOptionalString(data, 'contactPhoneE164', 32)
+        && data.pricingModel in ['WHOLE_HOUSE', 'PER_PERSON']
+        && isOptionalInt(data, 'wholeHouseTotalCents', 0, 50000000)
+        && isOptionalInt(data, 'ratePerPersonCents', 0, 5000000)
+        && (!( 'rateUnit' in data ) || data.rateUnit in ['PER_STAY', 'PER_NIGHT'])
+        && isOptionalBool(data, 'organizersPayPerPerson')
+        && isOptionalInt(data, 'maxCapacity', 1, 200)
+        && isOptionalList(data, 'rooms', 50)
+        && isOptionalString(data, 'notes', 2000)
+        && (!( 'imageUrl' in data ) || isValidUrl(data.imageUrl));
+    }
+
+    // Explicitly excludes ALL profit targets, expenses, room costs, and billing
+    function isValidEvent(data, eventId) {
+      return data.keys().hasAll(['id', 'kind', 'isPublic', 'title', 'status'])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'kind', 'isPublic', 'title', 'summary', 'description',
+          'coverImageUrl', 'startDate', 'endDate', 'startTime', 'endTime', 'nights',
+          'accountingMonth', 'status', 'minParticipants', 'maxParticipants',
+          'occupiedCount', 'confirmedCount', 'pendingVerificationCount',
+          'priceCents', 'depositCents', 'organizersCount', 'location',
+          'locationVisibility', 'canvaAsset', 'assignedCoachIds', 'coachNames',
+          'rainAlertTriggered', 'cancellationPolicy', 'rooms', 'scheduleItems', 'createdAt'
+        ])
+        && data.id == eventId
+        && data.kind in ['RETREAT', 'SUNDAY_INDOOR', 'SUNDAY_GALLECS', 'ARTE_Y_ASANA', 'PRIVATE_EVENT']
+        && data.isPublic is bool
+        && isValidString(data.title, 200)
+        && isOptionalString(data, 'ownerId', 128)
+        && isOptionalString(data, 'summary', 500)
+        && isOptionalString(data, 'description', 4000)
+        && (!( 'coverImageUrl' in data ) || isValidUrl(data.coverImageUrl))
+        && isOptionalString(data, 'startDate', 20)
+        && isOptionalString(data, 'endDate', 20)
+        && isOptionalString(data, 'startTime', 24)
+        && isOptionalString(data, 'endTime', 24)
+        && isOptionalInt(data, 'nights', 0, 60)
+        && isOptionalString(data, 'accountingMonth', 16)
+        && data.status in ['DRAFT', 'OPEN', 'QUORUM_MET', 'FULL', 'CONFIRMED', 'COMPLETED', 'CANCELLED']
+        && isOptionalInt(data, 'minParticipants', 0, 200)
+        && (!( 'maxParticipants' in data ) || data.maxParticipants == null || (data.maxParticipants is int && data.maxParticipants >= 1 && data.maxParticipants <= 500))
+        && isOptionalInt(data, 'occupiedCount', 0, 500)
+        && isOptionalInt(data, 'confirmedCount', 0, 500)
+        && isOptionalInt(data, 'pendingVerificationCount', 0, 500)
+        && isOptionalInt(data, 'priceCents', 0, 5000000)
+        && isOptionalInt(data, 'depositCents', 0, 5000000)
+        && isOptionalInt(data, 'organizersCount', 0, 20)
+        && (!( 'location' in data ) || isValidLocationMap(data.location))
+        && (!( 'locationVisibility' in data ) || data.locationVisibility in ['PUBLIC', 'ENROLLED_ONLY'])
+        && (!( 'canvaAsset' in data ) || data.canvaAsset == null || (
+          data.canvaAsset is map
+          && data.canvaAsset.keys().hasAll(['url'])
+          && data.canvaAsset.keys().hasOnly(['type', 'title', 'url', 'previewImageUrl'])
+          && isValidUrl(data.canvaAsset.url)
+          && isOptionalString(data.canvaAsset, 'type', 32)
+          && isOptionalString(data.canvaAsset, 'title', 200)
+          && (!( 'previewImageUrl' in data.canvaAsset ) || isValidUrl(data.canvaAsset.previewImageUrl))
+        ))
+        && isOptionalList(data, 'assignedCoachIds', 20)
+        && isOptionalList(data, 'coachNames', 20)
+        && isOptionalBool(data, 'rainAlertTriggered')
+        && (!( 'cancellationPolicy' in data ) || data.cancellationPolicy in ['NO_CANCELLATION', 'NON_REFUNDABLE_DEPOSIT', 'CUSTOM'])
+        && isOptionalList(data, 'rooms', 50)
+        && isOptionalList(data, 'scheduleItems', 100)
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidEventPrivateDetails(data, eventId) {
+      return data.keys().hasAll(['eventId', 'location'])
+        && data.keys().hasOnly(['eventId', 'location', 'updatedAt'])
+        && data.eventId == eventId
+        && isValidLocationMap(data.location)
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidEventFinance(data, eventId) {
+      return data.keys().hasAll(['eventId'])
+        && data.keys().hasOnly([
+          'eventId', 'roomCostCents', 'expenses', 'targetMinProfitCents',
+          'includeTaxAndFees', 'ivaRate', 'gatewayFeeRate', 'gatewayFeeFixedCents',
+          'collaboratorMode', 'collaboratorValue', 'houseId', 'updatedAt'
+        ])
+        && data.eventId == eventId
+        && isOptionalInt(data, 'roomCostCents', 0, 5000000)
+        && isOptionalInt(data, 'targetMinProfitCents', 0, 5000000)
+        && isOptionalList(data, 'expenses', 100)
+        && isOptionalBool(data, 'includeTaxAndFees')
+        && (!( 'ivaRate' in data ) || (data.ivaRate is number && data.ivaRate >= 0 && data.ivaRate <= 1))
+        && (!( 'gatewayFeeRate' in data ) || (data.gatewayFeeRate is number && data.gatewayFeeRate >= 0 && data.gatewayFeeRate <= 0.5))
+        && isOptionalInt(data, 'gatewayFeeFixedCents', 0, 10000)
+        && (!( 'collaboratorMode' in data ) || data.collaboratorMode in ['NONE', 'FIXED', 'PERCENT'])
+        && isOptionalInt(data, 'collaboratorValue', 0, 5000000)
+        && isOptionalString(data, 'houseId', 128)
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    // Strictly ZERO billing, ZERO phoneE164, and ZERO transferRequest PII for Coach safety
+    function isValidEventParticipant(data, participantId) {
+      return data.keys().hasAll(['id', 'eventId', 'fullName', 'rosterStatus'])
+        && data.keys().hasOnly([
+          'id', 'eventId', 'userId', 'fullName', 'rosterStatus',
+          'hasInjuryAlert', 'injurySafetyNote', 'dietaryIntolerances',
+          'dietaryNotes', 'roomId', 'checkedIn', 'transferredFromName',
+          'transferCount', 'createdAt'
+        ])
+        && data.id == participantId
+        && isValidString(data.eventId, 128)
+        && isOptionalString(data, 'userId', 128)
+        && isValidString(data.fullName, 120)
+        && data.rosterStatus in ['CONFIRMED', 'PENDING_VERIFICATION', 'ABSENCE_NO_REFUND', 'TRANSFERRED_OUT', 'CANCELLED']
+        && isOptionalBool(data, 'hasInjuryAlert')
+        && isOptionalString(data, 'injurySafetyNote', 500)
+        && isOptionalList(data, 'dietaryIntolerances', 10)
+        && (!( 'dietaryIntolerances' in data ) || data.dietaryIntolerances.hasOnly(['Gluten', 'Lactosa', 'Frutos secos', 'Vegetariana', 'Vegana', 'Marisco', 'Huevo', 'Soja', 'Fructosa', 'Otros']))
+        && isOptionalString(data, 'dietaryNotes', 1000)
+        && isOptionalString(data, 'roomId', 128)
+        && isOptionalBool(data, 'checkedIn')
+        && isOptionalString(data, 'transferredFromName', 120)
+        && isOptionalInt(data, 'transferCount', 0, 5)
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidEventParticipantBilling(data, participantId) {
+      return data.keys().hasAll(['participantId', 'eventId', 'userId', 'paymentStatus'])
+        && data.keys().hasOnly([
+          'participantId', 'eventId', 'userId', 'phoneE164', 'transferRequest',
+          'agreedPriceCents', 'roomSupplementCents', 'depositPaidCents', 'balancePaidCents',
+          'refundedCents', 'balanceDueCents', 'paymentStatus', 'paymentTrack',
+          'paymentMethod', 'paymentReference', 'balanceReminderSentAt', 'transferredOut'
+        ])
+        && data.participantId == participantId
+        && isValidString(data.eventId, 128)
+        && isValidString(data.userId, 128)
+        && isOptionalString(data, 'phoneE164', 32)
+        && (!( 'transferRequest' in data ) || isValidTransferRequest(data.transferRequest))
+        && isValidPaymentStatus(data.paymentStatus)
+        && isOptionalInt(data, 'agreedPriceCents', 0, 5000000)
+        && isOptionalInt(data, 'roomSupplementCents', 0, 2000000)
+        && isOptionalInt(data, 'depositPaidCents', 0, 5000000)
+        && isOptionalInt(data, 'balancePaidCents', 0, 5000000)
+        && isOptionalInt(data, 'refundedCents', 0, 5000000)
+        && isOptionalInt(data, 'balanceDueCents', 0, 5000000)
+        && (!( 'paymentTrack' in data ) || data.paymentTrack in ['MANUAL_ASSISTED', 'GATEWAY'])
+        && (!( 'paymentMethod' in data ) || data.paymentMethod in ['BIZUM_P2P', 'BANK_TRANSFER', 'BIZUM_ECOMMERCE', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY', 'CASH'])
+        && isOptionalString(data, 'paymentReference', 80)
+        && isOptionalString(data, 'balanceReminderSentAt', 64)
+        && isOptionalBool(data, 'transferredOut');
+    }
+
+    function isValidPaymentSubmission(data, submissionId) {
+      return data.keys().hasAll(['referenceCode', 'amountCents', 'status'])
+        && data.keys().hasOnly([
+          'id', 'referenceCode', 'userId', 'studentName', 'studentPhoneE164',
+          'targetType', 'targetId', 'targetLabel', 'participantId',
+          'accountingMonth', 'amountCents', 'track', 'method', 'status',
+          'whatsappReceiptSent', 'gatewayTxId', 'createdAt', 'verifiedAt'
+        ])
+        && data.referenceCode == submissionId
+        && isValidString(data.referenceCode, 80)
+        && isOptionalString(data, 'id', 80)
+        && isOptionalString(data, 'userId', 128)
+        && isOptionalString(data, 'studentName', 120)
+        && isOptionalString(data, 'studentPhoneE164', 32)
+        && (!( 'targetType' in data ) || data.targetType in [
+          'SHALETA_MONTHLY', 'SHALETA_DROP_IN', 'SHALETA_FIFTH_WEEK',
+          'SUNDAY_INDOOR', 'SUNDAY_GALLECS', 'RETREAT_DEPOSIT',
+          'RETREAT_BALANCE', 'ARTE_Y_ASANA_DEPOSIT', 'ARTE_Y_ASANA_BALANCE'
+        ])
+        && isOptionalString(data, 'targetId', 128)
+        && isOptionalString(data, 'targetLabel', 200)
+        && isOptionalString(data, 'participantId', 128)
+        && isOptionalString(data, 'accountingMonth', 16)
+        && data.amountCents is int && data.amountCents > 0 && data.amountCents <= 5000000
+        && (!( 'track' in data ) || data.track in ['MANUAL_ASSISTED', 'GATEWAY'])
+        && (!( 'method' in data ) || data.method in ['BIZUM_P2P', 'BANK_TRANSFER', 'BIZUM_ECOMMERCE', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY', 'CASH'])
+        && data.status in ['PENDING_VERIFICATION', 'VERIFIED_PAID', 'REJECTED', 'REFUNDED', 'CREDIT_ISSUED']
+        && isOptionalBool(data, 'whatsappReceiptSent')
+        && isOptionalString(data, 'gatewayTxId', 120)
+        && isOptionalString(data, 'createdAt', 64)
+        && isOptionalString(data, 'verifiedAt', 64);
+    }
+
+    function isValidFinanceEntry(data, entryId) {
+      return data.keys().hasAll(['id', 'type', 'module', 'accountingMonth', 'amountCents'])
+        && data.keys().hasOnly([
+          'id', 'type', 'module', 'category', 'accountingMonth', 'accountingYear',
+          'amountCents', 'paymentStatus', 'isRecurring', 'description', 'sourceId', 'createdAt'
+        ])
+        && data.id == entryId
+        && data.type in ['INCOME', 'EXPENSE']
+        && data.module in ['SHALETA', 'RETREAT', 'SUNDAY_INDOOR', 'SUNDAY_GALLECS', 'ARTE_Y_ASANA', 'PRIVATE', 'OVERHEAD']
+        && isOptionalString(data, 'category', 64)
+        && isValidString(data.accountingMonth, 16)
+        && isOptionalInt(data, 'accountingYear', 2020, 2100)
+        && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 100000000
+        && (!( 'paymentStatus' in data ) || data.paymentStatus in ['PAID', 'PENDING'])
+        && isOptionalBool(data, 'isRecurring')
+        && isOptionalString(data, 'description', 400)
+        && isOptionalString(data, 'sourceId', 128)
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidInquiry(data, inquiryId) {
+      return data.keys().hasAll(['id', 'serviceType', 'requesterName', 'email', 'status'])
+        && data.keys().hasOnly([
+          'id', 'serviceType', 'requesterName', 'email', 'phoneE164',
+          'preferredDates', 'estimatedPax', 'locationPreference',
+          'message', 'status', 'quotedAmountCents', 'createdAt'
+        ])
+        && data.id == inquiryId
+        && data.serviceType in ['PRIVATE_WORKSHOP', 'PRIVATE_CLASS']
+        && isValidString(data.requesterName, 120)
+        && isValidEmail(data.email)
+        && isOptionalString(data, 'phoneE164', 32)
+        && isOptionalString(data, 'preferredDates', 120)
+        && isOptionalInt(data, 'estimatedPax', 1, 200)
+        && isOptionalString(data, 'locationPreference', 200)
+        && isOptionalString(data, 'message', 2000)
+        && data.status in ['NEW', 'CONTACTED', 'QUOTED', 'CONFIRMED', 'ARCHIVED']
+        && isOptionalInt(data, 'quotedAmountCents', 0, 5000000)
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidGalleryItem(data, itemId) {
+      return data.keys().hasAll(['id', 'category', 'imageUrl', 'published'])
+        && data.keys().hasOnly([
+          'id', 'title', 'caption', 'category', 'imageUrl', 'published', 'sortOrder'
+        ])
+        && data.id == itemId
+        && (!( 'title' in data ) || isValidBilingual(data.title))
+        && (!( 'caption' in data ) || isValidBilingual(data.caption))
+        && data.category in ['SHALETA', 'SUNDAY_INDOOR', 'SUNDAY_GALLECS', 'RETREAT', 'ARTE_Y_ASANA', 'PRIVATE']
+        && isValidUrl(data.imageUrl)
+        && data.published is bool
+        && isOptionalInt(data, 'sortOrder', 0, 1000);
+    }
+
+    function isValidNotification(data, notifId) {
+      return data.keys().hasAll(['id', 'recipientScope', 'title', 'body', 'senderRole'])
+        && data.keys().hasOnly([
+          'id', 'recipientScope', 'recipientId', 'title', 'body', 'kind',
+          'senderRole', 'senderId', 'senderName', 'read', 'createdAt'
+        ])
+        && data.id == notifId
+        && data.recipientScope in ['ALL_STUDENTS', 'STUDENT', 'ADMIN', 'COACH_GROUP']
+        && isOptionalString(data, 'recipientId', 128)
+        && isValidString(data.title, 200)
+        && isValidString(data.body, 2000)
+        && isOptionalString(data, 'kind', 40)
+        && data.senderRole in ['VISITOR', 'STUDENT', 'COACH', 'ADMIN']
+        && isOptionalString(data, 'senderId', 128)
+        && isOptionalString(data, 'senderName', 120)
+        && isOptionalBool(data, 'read')
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    function isValidVoucher(data, voucherId) {
+      return data.keys().hasAll(['id', 'studentId', 'amountCents', 'status'])
+        && data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'originEventId',
+          'originEventTitle', 'amountCents', 'status', 'createdAt'
+        ])
+        && data.id == voucherId
+        && isValidString(data.studentId, 128)
+        && isOptionalString(data, 'studentName', 120)
+        && isOptionalString(data, 'originEventId', 128)
+        && isOptionalString(data, 'originEventTitle', 200)
+        && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 500000
+        && data.status in ['AVAILABLE', 'REDEEMED']
+        && isOptionalString(data, 'createdAt', 64);
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Match Rules
+    // ------------------------------------------------------------------
+
+    // 1. Studio Settings (public vs private split)
+    match /studioSettings/{settingId} {
+      allow get: if isAdmin() || settingId == 'public';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && ((settingId == 'public' && isValidStudioPublicSettings(request.resource.data, settingId))
+            || (settingId == 'private' && isValidStudioPrivateSettings(request.resource.data, settingId)));
+      allow delete: if isAdmin();
+    }
+
+    // 2. Minimal Users (role/active only — NO PII/plan)
+    match /users/{userId} {
+      allow get: if isAdmin() || isOwner(userId);
+      allow list: if isAdmin();
+      allow create: if isValidUserPublic(request.resource.data, userId)
+        && (isAdmin()
+            || (isOwner(userId)
+                && request.resource.data.role == 'STUDENT'
+                && request.resource.data.get('active', true) == true));
+      allow update: if isValidUserPublic(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && (isAdmin()
+            || (isOwner(userId)
+                && areImmutableFieldsUnchanged(['role', 'active'])));
+      allow delete: if isAdmin();
+    }
+
+    // 3. Private PII, Tariff, Quotas & Health Notes (STRICTLY blocked for COACH)
+    match /usersPrivate/{userId} {
+      allow get: if isAdmin() || isOwner(userId);
+      allow list: if isAdmin();
+      allow create: if isValidUserPrivate(request.resource.data, userId)
+        && (isAdmin()
+            || (isOwner(userId)
+                && request.resource.data.get('plan', 'NONE') == 'NONE'
+                && request.resource.data.get('assignedDays', []).size() == 0
+                && request.resource.data.get('monthlyPriceCents', 0) == 0
+                && request.resource.data.get('monthlyPaymentStatus', 'UPCOMING') == 'UPCOMING'
+                && request.resource.data.get('monthlyPaymentMonth', '') == ''
+                && request.resource.data.get('adminNotes', '') == ''
+                && !('reminderSentAt' in request.resource.data)
+                && !('pendingChange' in request.resource.data)
+                && !('sessionsUsedByWeekday' in request.resource.data)
+                && request.resource.data.get('bookedSessionIds', []).size() == 0
+                && request.resource.data.get('extraDropInSessionIds', []).size() == 0));
+      allow update: if isValidUserPrivate(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && (isAdmin()
+            || (isOwner(userId)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'fullName', 'phoneE164', 'injuries', 'medicalNotes',
+                  'dietaryIntolerances', 'dietaryNotes', 'pendingChange', 'updatedAt'
+                ])
+                && (request.resource.data.get('pendingChange', null) == null
+                    || !('adminOverride' in request.resource.data.pendingChange)
+                    || request.resource.data.pendingChange.adminOverride == false)));
+      allow delete: if isAdmin();
+    }
+
+    // 4. Regular Shaleta Sessions (Tue/Thu 20-21h)
+    match /regularSessions/{sessionId} {
+      allow get, list: if isAdmin() || isCoach() || isStudent();
+      allow create, update: if isAdmin() && isValidRegularSession(request.resource.data, sessionId);
+      allow delete: if isAdmin();
+    }
+
+    // 5. Strictly Operational Session Bookings (NO billing, NO tariff, NO paymentReference)
+    match /sessionBookings/{bookingId} {
+      allow get, list: if isAdmin()
+        || (isAuthenticated() && resource.data.studentId == request.auth.uid)
+        || (isCoach()
+            && exists(/databases/$(database)/documents/regularSessions/$(resource.data.sessionId))
+            && get(/databases/$(database)/documents/regularSessions/$(resource.data.sessionId)).data.get('coachId', '') == request.auth.uid);
+      allow create: if isValidSessionBooking(request.resource.data, bookingId)
+        && (isAdmin()
+            || (isStudent()
+                && request.resource.data.studentId == request.auth.uid
+                && bookingId == request.resource.data.sessionId + '_' + request.auth.uid
+                && request.resource.data.status == 'PENDING_VERIFICATION'
+                && !('checkedInAt' in request.resource.data)
+                && exists(/databases/$(database)/documents/regularSessions/$(request.resource.data.sessionId))
+                && get(/databases/$(database)/documents/regularSessions/$(request.resource.data.sessionId)).data.status == 'SCHEDULED'));
+      allow update: if isValidSessionBooking(request.resource.data, bookingId)
+        && areImmutableFieldsUnchanged(['id', 'sessionId', 'studentId'])
+        && (isAdmin()
+            || (isCoach()
+                && exists(/databases/$(database)/documents/regularSessions/$(resource.data.sessionId))
+                && get(/databases/$(database)/documents/regularSessions/$(resource.data.sessionId)).data.get('coachId', '') == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'checkedInAt'])
+                && resource.data.status in ['CONFIRMED', 'ATTENDED', 'NO_SHOW']
+                && request.resource.data.status in ['CONFIRMED', 'ATTENDED', 'NO_SHOW'])
+            || (isAuthenticated()
+                && resource.data.studentId == request.auth.uid
+                && resource.data.status in ['CONFIRMED', 'PENDING_VERIFICATION']
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+                && request.resource.data.status == 'ABSENCE_NOTIFIED'));
+      allow delete: if isAdmin();
+    }
+
+    // 6. Retreat Houses (STRICTLY Admin-only)
+    match /retreatHouses/{houseId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidRetreatHouse(request.resource.data, houseId);
+    }
+
+    // 7. Unified Public Events Catalog (NO finance/profit/billing/restricted location)
+    match /events/{eventId} {
+      allow get, list: if isAdmin()
+        || resource.data.isPublic == true
+        || (isAuthenticated() && resource.data.get('ownerId', '') == request.auth.uid)
+        || (isCoach() && request.auth.uid in resource.data.get('assignedCoachIds', []));
+      allow create, update: if isAdmin() && isValidEvent(request.resource.data, eventId);
+      allow delete: if isAdmin();
+    }
+
+    // 8. Restricted Event Location Details (Admin, assigned Coach, or enrolled participant)
+    match /eventPrivateDetails/{eventId} {
+      allow get: if isAdmin()
+        || (isCoach()
+            && exists(/databases/$(database)/documents/events/$(eventId))
+            && request.auth.uid in get(/databases/$(database)/documents/events/$(eventId)).data.get('assignedCoachIds', []))
+        || (isAuthenticated()
+            && exists(/databases/$(database)/documents/eventParticipants/$(eventId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/eventParticipants/$(eventId + '_' + request.auth.uid)).data.get('rosterStatus', '') == 'CONFIRMED');
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidEventPrivateDetails(request.resource.data, eventId);
+      allow delete: if isAdmin();
+    }
+
+    // 9. Event Finances (STRICTLY Admin-only)
+    match /eventFinances/{eventId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidEventFinance(request.resource.data, eventId);
+    }
+
+    // 10. Operational Event Participants (NO billing, NO phoneE164, NO transferRequest PII)
+    match /eventParticipants/{participantId} {
+      allow get, list: if isAdmin()
+        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid)
+        || (isCoach()
+            && exists(/databases/$(database)/documents/events/$(resource.data.eventId))
+            && request.auth.uid in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.get('assignedCoachIds', []));
+      allow create: if isValidEventParticipant(request.resource.data, participantId)
+        && (isAdmin()
+            || (isAuthenticated()
+                && request.resource.data.get('userId', '') == request.auth.uid
+                && participantId == request.resource.data.eventId + '_' + request.auth.uid
+                && request.resource.data.rosterStatus == 'PENDING_VERIFICATION'
+                && request.resource.data.get('checkedIn', false) == false
+                && request.resource.data.get('transferCount', 0) == 0
+                && !('roomId' in request.resource.data)
+                && !('transferredFromName' in request.resource.data)
+                && exists(/databases/$(database)/documents/events/$(request.resource.data.eventId))
+                && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.isPublic == true
+                && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status in ['OPEN', 'QUORUM_MET']));
+      allow update: if isValidEventParticipant(request.resource.data, participantId)
+        && areImmutableFieldsUnchanged(['id', 'eventId', 'userId'])
+        && (isAdmin()
+            || (isCoach()
+                && resource.data.rosterStatus == 'CONFIRMED'
+                && exists(/databases/$(database)/documents/events/$(resource.data.eventId))
+                && request.auth.uid in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.get('assignedCoachIds', [])
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkedIn']))
+            || (isAuthenticated()
+                && resource.data.get('userId', '') == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dietaryIntolerances', 'dietaryNotes', 'rosterStatus'])
+                && (request.resource.data.rosterStatus == resource.data.rosterStatus
+                    || (resource.data.rosterStatus in ['CONFIRMED', 'PENDING_VERIFICATION'] && request.resource.data.rosterStatus == 'ABSENCE_NO_REFUND'))));
+      allow delete: if isAdmin();
+    }
+
+    // 11. Event Participant Billing, Phone & Transfer Requests (Admin + Owner ONLY — 100% blocked for COACH)
+    match /eventParticipantBilling/{participantId} {
+      allow get, list: if isAdmin()
+        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isAdmin() && isValidEventParticipantBilling(request.resource.data, participantId);
+      allow update: if isValidEventParticipantBilling(request.resource.data, participantId)
+        && (isAdmin()
+            || (isAuthenticated()
+                && resource.data.get('userId', '') == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['transferRequest'])
+                && (request.resource.data.get('transferRequest', null) == null
+                    || request.resource.data.transferRequest.status == 'PENDING_ADMIN')));
+      allow delete: if isAdmin();
+    }
+
+    // 12. Hybrid Payment Submissions (keyed by referenceCode; Admin + Owner ONLY)
+    match /paymentSubmissions/{submissionId} {
+      allow get, list: if isAdmin()
+        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isValidPaymentSubmission(request.resource.data, submissionId)
+        && (isAdmin()
+            || (isAuthenticated()
+                && request.resource.data.get('userId', '') == request.auth.uid
+                && request.resource.data.status == 'PENDING_VERIFICATION'
+                && request.resource.data.get('track', 'MANUAL_ASSISTED') == 'MANUAL_ASSISTED'
+                && request.resource.data.get('method', 'BIZUM_P2P') in ['BIZUM_P2P', 'BANK_TRANSFER', 'CASH']
+                && request.resource.data.get('whatsappReceiptSent', false) == false
+                && !('verifiedAt' in request.resource.data)
+                && !('gatewayTxId' in request.resource.data)
+                && (!('participantId' in request.resource.data)
+                    || (exists(/databases/$(database)/documents/eventParticipants/$(request.resource.data.participantId))
+                        && get(/databases/$(database)/documents/eventParticipants/$(request.resource.data.participantId)).data.get('userId', '') == request.auth.uid))));
+      allow update: if isAdmin() && isValidPaymentSubmission(request.resource.data, submissionId);
+      allow delete: if isAdmin();
+    }
+
+    // 13. Consolidated P&L Finance Ledger (STRICTLY Admin-only)
+    match /financeEntries/{entryId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidFinanceEntry(request.resource.data, entryId);
+    }
+
+    // 14. Private Event / 1:1 Class Inquiries (Public create with no quote injection)
+    match /serviceInquiries/{inquiryId} {
+      allow read, delete: if isAdmin();
+      allow create: if isValidInquiry(request.resource.data, inquiryId)
+        && request.resource.data.status == 'NEW'
+        && !('quotedAmountCents' in request.resource.data);
+      allow update: if isAdmin() && isValidInquiry(request.resource.data, inquiryId);
+    }
+
+    // 15. Public Gallery
+    match /galleryItems/{itemId} {
+      allow get, list: if isAdmin() || resource.data.published == true;
+      allow create, update: if isAdmin() && isValidGalleryItem(request.resource.data, itemId);
+      allow delete: if isAdmin();
+    }
+
+    // 16. In-app Notifications & Coach Group Notices (strict cross-role scoping)
+    match /notifications/{notifId} {
+      allow get, list: if isAdmin()
+        || (resource.data.recipientScope == 'ALL_STUDENTS' && isStudent())
+        || (resource.data.recipientScope == 'COACH_GROUP' && isCoach())
+        || (isAuthenticated() && resource.data.get('recipientId', '') == request.auth.uid);
+      allow create: if isValidNotification(request.resource.data, notifId)
+        && (isAdmin()
+            || (isCoach()
+                && request.resource.data.senderRole == 'COACH'
+                && request.resource.data.get('senderId', '') == request.auth.uid
+                && request.resource.data.get('senderName', '') == userDoc(request.auth.uid).fullName
+                && request.resource.data.get('kind', 'GROUP_ANNOUNCEMENT') == 'GROUP_ANNOUNCEMENT'
+                && request.resource.data.recipientScope == 'COACH_GROUP'
+                && !('recipientId' in request.resource.data)
+                && request.resource.data.get('read', false) == false));
+      allow update: if (isAdmin() && isValidNotification(request.resource.data, notifId))
+        || (isAuthenticated()
+            && resource.data.get('recipientId', '') == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+            && request.resource.data.read is bool);
+      allow delete: if isAdmin();
+    }
+
+    // 17. Sunday Voucher Credits
+    match /sundayVouchers/{voucherId} {
+      allow get, list: if isAdmin()
+        || (isAuthenticated() && resource.data.studentId == request.auth.uid);
+      allow create, update: if isAdmin() && isValidVoucher(request.resource.data, voucherId);
+      allow delete: if isAdmin();
+    }
+  }
+}

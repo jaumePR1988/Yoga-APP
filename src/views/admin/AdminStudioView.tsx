@@ -1,0 +1,298 @@
+import React, { useEffect, useState } from 'react';
+import { Cloud, LogOut, Plus, Trash2 } from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import { useI18n } from '../../i18n/I18nContext';
+import { signOutUser } from '../../firebase/auth';
+import type { GalleryItem } from '../../types/domain';
+import { BottomSheet } from '../../components/shell/BottomSheet';
+
+interface AdminStudioViewProps {
+  onOpenAccess: () => void;
+}
+
+const PRESET_GALLERY_IMAGES = [
+  { label: 'Sala Shaleta', url: '/images/hero-shaleta.jpg' },
+  { label: 'Práctica tarde', url: '/images/shaleta-evening.jpg' },
+  { label: 'Domingo Sala', url: '/images/sunday-sala.jpg' },
+  { label: 'Gallecs', url: '/images/gallecs-outdoor.jpg' },
+  { label: 'Retiro Masía', url: '/images/retreat-masia.jpg' },
+  { label: 'Arte y Asana', url: '/images/arte-y-asana.jpg' },
+];
+
+export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }) => {
+  const {
+    state,
+    updateStudioSettings,
+    upsertGalleryItem,
+    deleteGalleryItem,
+    syncSeedToCloud,
+    authUser,
+    firestoreSynced,
+  } = useAppState();
+  const { lang, setLang, pick } = useI18n();
+
+  const [wa, setWa] = useState(state.settings.whatsappContactE164);
+  const [bizum, setBizum] = useState(state.settings.bizumPhone);
+  const [iban, setIban] = useState(state.settings.bankIban);
+  const [addr, setAddr] = useState(state.settings.studioLocation.address);
+  const [p1, setP1] = useState(String(state.settings.pricing.plan1DayCents / 100));
+  const [p2, setP2] = useState(String(state.settings.pricing.plan2DaysCents / 100));
+  const [pDrop, setPDrop] = useState(String(state.settings.pricing.dropInCents / 100));
+
+  const [addPhotoOpen, setAddPhotoOpen] = useState(false);
+  const [photoTitle, setPhotoTitle] = useState('');
+  const [photoCaption, setPhotoCaption] = useState('');
+  const [photoCategory, setPhotoCategory] = useState<GalleryItem['category']>('SHALETA');
+  const [photoUrl, setPhotoUrl] = useState('/images/hero-shaleta.jpg');
+
+  useEffect(() => {
+    setWa(state.settings.whatsappContactE164);
+    setBizum(state.settings.bizumPhone);
+    setIban(state.settings.bankIban);
+    setAddr(state.settings.studioLocation.address);
+    setP1(String(state.settings.pricing.plan1DayCents / 100));
+    setP2(String(state.settings.pricing.plan2DaysCents / 100));
+    setPDrop(String(state.settings.pricing.dropInCents / 100));
+  }, [state.settings]);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateStudioSettings({
+      ...state.settings,
+      whatsappContactE164: wa.trim(),
+      bizumPhone: bizum.trim(),
+      bankIban: iban.trim(),
+      studioLocation: {
+        ...state.settings.studioLocation,
+        address: addr.trim(),
+      },
+      pricing: {
+        plan1DayCents: Math.max(100, Math.round((Number(p1) || 30) * 100)),
+        plan2DaysCents: Math.max(100, Math.round((Number(p2) || 50) * 100)),
+        dropInCents: Math.max(100, Math.round((Number(pDrop) || 10) * 100)),
+      },
+    });
+  };
+
+  const handleAddPhoto = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!photoTitle.trim() || !photoUrl.trim()) return;
+    upsertGalleryItem({
+      id: `gal-${Date.now()}`,
+      title: { es: photoTitle.trim(), ca: photoTitle.trim() },
+      caption: {
+        es: photoCaption.trim() || 'Momento en Shaleta.',
+        ca: photoCaption.trim() || 'Moment a Shaleta.',
+      },
+      category: photoCategory,
+      imageUrl: photoUrl.trim(),
+      published: true,
+      sortOrder: state.gallery.length + 1,
+    });
+    setPhotoTitle('');
+    setPhotoCaption('');
+    setAddPhotoOpen(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      <form onSubmit={handleSave} className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-3">
+        <h3 className="font-serif text-[21px] text-ink-obsidian">Datos y tarifas de Shaleta</h3>
+        <div className="grid grid-cols-3 gap-2">
+          <label className="block">
+            <span className="text-[10px] text-ink-stone">1 día (€)</span>
+            <input
+              type="number"
+              min={1}
+              value={p1}
+              onChange={(e) => setP1(e.target.value)}
+              className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[12px] tabular-nums"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[10px] text-ink-stone">2 días (€)</span>
+            <input
+              type="number"
+              min={1}
+              value={p2}
+              onChange={(e) => setP2(e.target.value)}
+              className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[12px] tabular-nums"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[10px] text-ink-stone">Suelta (€)</span>
+            <input
+              type="number"
+              min={1}
+              value={pDrop}
+              onChange={(e) => setPDrop(e.target.value)}
+              className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[12px] tabular-nums"
+            />
+          </label>
+        </div>
+        <label className="block">
+          <span className="text-[11px] text-ink-stone">Teléfono WhatsApp (+34...)</span>
+          <input type="tel" value={wa} onChange={(e) => setWa(e.target.value)} className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]" />
+        </label>
+        <label className="block">
+          <span className="text-[11px] text-ink-stone">Teléfono Bizum</span>
+          <input type="text" value={bizum} onChange={(e) => setBizum(e.target.value)} className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]" />
+        </label>
+        <label className="block">
+          <span className="text-[11px] text-ink-stone">IBAN transferencia</span>
+          <input type="text" value={iban} onChange={(e) => setIban(e.target.value)} className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]" />
+        </label>
+        <label className="block">
+          <span className="text-[11px] text-ink-stone">Dirección estudio</span>
+          <input type="text" value={addr} onChange={(e) => setAddr(e.target.value)} className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]" />
+        </label>
+        <button type="submit" className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12px] font-semibold active:scale-[0.98]">
+          Guardar ajustes
+        </button>
+      </form>
+
+      {/* Gallery curation */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="font-serif text-[21px] text-ink-obsidian">Galería ({state.gallery.length})</h3>
+          <button
+            type="button"
+            onClick={() => setAddPhotoOpen(true)}
+            className="px-3 py-1.5 rounded-full bg-ink-obsidian text-linen-ivory text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Añadir foto</span>
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          {state.gallery.map((g) => (
+            <div key={g.id} className="relative rounded-2xl overflow-hidden border border-sand bg-linen-ivory">
+              <img src={g.imageUrl} alt={pick(g.title)} className="w-full h-24 object-cover" />
+              <div className="p-2 flex items-center justify-between gap-1">
+                <span className="text-[10px] font-semibold truncate">{pick(g.title)}</span>
+                <button
+                  type="button"
+                  onClick={() => deleteGalleryItem(g.id)}
+                  aria-label="Retirar foto"
+                  className="text-ink-stone hover:text-clay"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Language + Sync + Switch Profile */}
+      <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-medium text-ink-earth">Idioma</span>
+          <div className="inline-flex p-0.5 rounded-full bg-travertine border border-sand">
+            {(['es', 'ca'] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setLang(code)}
+                className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase ${
+                  lang === code ? 'bg-ink-obsidian text-linen-ivory' : 'text-ink-stone'
+                }`}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={syncSeedToCloud}
+          className="w-full py-2.5 rounded-full bg-eucalyptus-soft border border-eucalyptus/35 text-eucalyptus-deep text-[12px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98]"
+        >
+          <Cloud className="w-4 h-4" />
+          <span>{firestoreSynced ? 'Sincronizar cambios en la nube' : 'Guardar datos iniciales en la nube'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            if (authUser) await signOutUser();
+            onOpenAccess();
+          }}
+          className="w-full py-2.5 rounded-full border border-sand bg-travertine text-ink-obsidian text-[12px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98]"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>{authUser ? 'Cerrar sesión / Cambiar perfil' : 'Cambiar perfil'}</span>
+        </button>
+      </div>
+
+      <BottomSheet
+        open={addPhotoOpen}
+        onClose={() => setAddPhotoOpen(false)}
+        title="Añadir fotografía"
+        subtitle="Visible en la galería pública de Shaleta"
+      >
+        <form onSubmit={handleAddPhoto} className="space-y-3">
+          <input
+            required
+            type="text"
+            value={photoTitle}
+            onChange={(e) => setPhotoTitle(e.target.value)}
+            placeholder="Título (ej. Práctica al atardecer)"
+            className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
+          />
+          <input
+            type="text"
+            value={photoCaption}
+            onChange={(e) => setPhotoCaption(e.target.value)}
+            placeholder="Breve descripción"
+            className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
+          />
+          <select
+            value={photoCategory}
+            onChange={(e) => setPhotoCategory(e.target.value as GalleryItem['category'])}
+            className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
+          >
+            <option value="SHALETA">Shaleta</option>
+            <option value="SUNDAY_INDOOR">Domingo en Sala</option>
+            <option value="SUNDAY_GALLECS">Gallecs</option>
+            <option value="RETREAT">Retiros</option>
+            <option value="ARTE_Y_ASANA">Arte y Asana</option>
+            <option value="PRIVATE">Privados</option>
+          </select>
+          <div className="space-y-1.5">
+            <p className="text-[11px] text-ink-stone">Elige imagen del estudio o pega una URL</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {PRESET_GALLERY_IMAGES.map((p) => (
+                <button
+                  key={p.url}
+                  type="button"
+                  onClick={() => setPhotoUrl(p.url)}
+                  className={`rounded-xl overflow-hidden border text-left ${
+                    photoUrl === p.url ? 'border-terracotta ring-1 ring-terracotta' : 'border-sand'
+                  }`}
+                >
+                  <img src={p.url} alt={p.label} className="w-full h-12 object-cover" />
+                  <p className="text-[9px] px-1.5 py-0.5 truncate bg-linen-ivory">{p.label}</p>
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={photoUrl}
+              onChange={(e) => setPhotoUrl(e.target.value)}
+              placeholder="https://... o /images/..."
+              className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12px]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold"
+          >
+            Publicar en galería
+          </button>
+        </form>
+      </BottomSheet>
+    </div>
+  );
+};

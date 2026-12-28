@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyD_-IKUEjQraxtsyJvPSsD4cBPXn3y4u0o",
+  "appId": "1:800260476606:web:617afe4595fce8034e18ef",
+  "authDomain": "shaleta-yoga-laura.firebaseapp.com",
+  "messagingSenderId": "800260476606",
+  "projectId": "shaleta-yoga-laura",
+  "projectNumber": "800260476606",
+  "storageBucket": "shaleta-yoga-laura.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "shaleta-db"
+}

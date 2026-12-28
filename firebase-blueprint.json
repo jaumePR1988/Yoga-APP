@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "StudioSettings": {
+      "title": "Studio Settings",
+      "description": "Public studio metadata, schedule, pricing, and bilingual normativa",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "studioName": { "type": "string", "maxLength": 100 },
+        "founderName": { "type": "string", "maxLength": 100 },
+        "whatsappContactE164": { "type": "string", "maxLength": 32 },
+        "bizumPhone": { "type": "string", "maxLength": 32 },
+        "bankIban": { "type": "string", "maxLength": 64 },
+        "bankHolder": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "studioName", "founderName"]
+    },
+    "UserPublic": {
+      "title": "User Profile (PII-free)",
+      "description": "Non-PII discovery profile storing role and assigned schedule",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "fullName", "role"]
+    },
+    "UserPrivate": {
+      "title": "User Private Profile",
+      "description": "PII, tariff plan, injuries, dietary intolerances, and admin notes",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 254 },
+        "phoneE164": { "type": "string", "maxLength": 32 },
+        "plan": { "type": "string", "maxLength": 32 },
+        "monthlyPriceCents": { "type": "number" },
+        "injuries": { "type": "string", "maxLength": 1000 },
+        "medicalNotes": { "type": "string", "maxLength": 2000 },
+        "adminNotes": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["ownerId", "fullName", "email"]
+    },
+    "RegularSession": {
+      "title": "Regular Shaleta Session",
+      "description": "Tue/Thu 20-21h session with max 14 capacity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "dateKey": { "type": "string", "maxLength": 20 },
+        "coachId": { "type": "string", "maxLength": 128 },
+        "capacity": { "type": "number" },
+        "occupiedCount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "dateKey", "capacity", "status"]
+    },
+    "SessionBooking": {
+      "title": "Session Booking (Operational)",
+      "description": "Booking roster doc free of billing data for Coach safety access",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "sessionId": { "type": "string", "maxLength": 32 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "maxLength": 32 },
+        "hasInjuryAlert": { "type": "boolean" },
+        "injurySafetyNote": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "sessionId", "studentId", "studentName", "status"]
+    },
+    "RetreatHouse": {
+      "title": "Retreat House Catalog",
+      "description": "Rural houses and masías (admin-only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "pricingModel": { "type": "string", "maxLength": 32 },
+        "maxCapacity": { "type": "number" }
+      },
+      "required": ["id", "name", "pricingModel"]
+    },
+    "StudioEvent": {
+      "title": "Studio Event",
+      "description": "Unified Retiros, Domingos Sala/Gallecs, Arte y Asana, and Private Events",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "isPublic": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "kind", "isPublic", "title", "status"]
+    },
+    "EventFinance": {
+      "title": "Event Finance (Admin-only)",
+      "description": "Expenses, room costs, and target min profit separated from public events",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128 },
+        "roomCostCents": { "type": "number" },
+        "targetMinProfitCents": { "type": "number" }
+      },
+      "required": ["eventId"]
+    },
+    "EventParticipant": {
+      "title": "Event Participant (Operational)",
+      "description": "Coach-safe roster record with injuries, dietary intolerances, and room ID",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "rosterStatus": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "eventId", "fullName", "rosterStatus"]
+    },
+    "EventParticipantBilling": {
+      "title": "Event Participant Billing (Admin/Owner only)",
+      "description": "Deposits, remaining balances, and payment status strictly hidden from Coach",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "maxLength": 128 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "agreedPriceCents": { "type": "number" },
+        "depositPaidCents": { "type": "number" },
+        "balanceDueCents": { "type": "number" },
+        "paymentStatus": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["participantId", "eventId", "userId", "paymentStatus"]
+    },
+    "PaymentSubmission": {
+      "title": "Hybrid Payment Submission",
+      "description": "Bizum/Transfer verification queue and gateway payment logs",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "maxLength": 80 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "amountCents": { "type": "number" },
+        "status": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["referenceCode", "amountCents", "status"]
+    },
+    "FinanceEntry": {
+      "title": "Studio P&L Ledger Entry",
+      "description": "Monthly and annual consolidated income/expense entries (Admin-only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 16 },
+        "module": { "type": "string", "maxLength": 32 },
+        "accountingMonth": { "type": "string", "maxLength": 16 },
+        "accountingYear": { "type": "number" },
+        "amountCents": { "type": "number" }
+      },
+      "required": ["id", "type", "module", "accountingMonth", "amountCents"]
+    },
+    "ServiceInquiry": {
+      "title": "Private Service Inquiry",
+      "description": "Leads for private workshops and 1:1 yoga classes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "serviceType": { "type": "string", "maxLength": 32 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 254 },
+        "status": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "serviceType", "requesterName", "email", "status"]
+    },
+    "GalleryItem": {
+      "title": "Gallery Item",
+      "description": "Curated Shaleta studio and event photography",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 32 },
+        "imageUrl": { "type": "string", "maxLength": 1024 },
+        "published": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["id", "category", "imageUrl", "published"]
+    },
+    "AppNotification": {
+      "title": "App Notification",
+      "description": "Payment reminders, quorum alerts, and coach group announcements",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recipientScope": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "senderRole": { "type": "string", "maxLength": 20 }
+      },
+      "required": ["id", "recipientScope", "title", "body", "senderRole"]
+    },
+    "EventPrivateDetails": {
+      "title": "Event Private Location Details",
+      "description": "Exact location details for ENROLLED_ONLY events",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128 },
+        "location": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["eventId", "location"]
+    },
+    "SundayVoucherCredit": {
+      "title": "Sunday Voucher Credit",
+      "description": "Voucher credits issued on exceptional Sunday cancellations (<7 px or rain)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "amountCents": { "type": "number" },
+        "status": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "studentId", "amountCents", "status"]
+    }
+  },
+  "firestore": {
+    "/studioSettings/{settingId}": { "schema": "StudioSettings", "description": "Public studio settings (private finance settings in /private)" },
+    "/users/{userId}": { "schema": "UserPublic", "description": "PII-free user discovery and roles" },
+    "/usersPrivate/{userId}": { "schema": "UserPrivate", "description": "PII, tariff, injuries, and admin notes" },
+    "/regularSessions/{sessionId}": { "schema": "RegularSession", "description": "Tue/Thu Shaleta sessions" },
+    "/sessionBookings/{bookingId}": { "schema": "SessionBooking", "description": "Operational session bookings (no billing)" },
+    "/retreatHouses/{houseId}": { "schema": "RetreatHouse", "description": "Retreat house catalog (admin-only)" },
+    "/events/{eventId}": { "schema": "StudioEvent", "description": "Unified events catalog (no finance/restricted location)" },
+    "/eventPrivateDetails/{eventId}": { "schema": "EventPrivateDetails", "description": "Exact location access for ENROLLED_ONLY events" },
+    "/eventFinances/{eventId}": { "schema": "EventFinance", "description": "Event costs and profit targets (admin-only)" },
+    "/eventParticipants/{participantId}": { "schema": "EventParticipant", "description": "Operational event roster (no billing, no phone)" },
+    "/eventParticipantBilling/{participantId}": { "schema": "EventParticipantBilling", "description": "Event billing, deposits, and phone (admin/owner only)" },
+    "/paymentSubmissions/{submissionId}": { "schema": "PaymentSubmission", "description": "Hybrid payment verification queue keyed by referenceCode" },
+    "/financeEntries/{entryId}": { "schema": "FinanceEntry", "description": "Consolidated P&L ledger (admin-only)" },
+    "/serviceInquiries/{inquiryId}": { "schema": "ServiceInquiry", "description": "Private event & 1:1 class inquiries" },
+    "/galleryItems/{itemId}": { "schema": "GalleryItem", "description": "Public studio gallery items" },
+    "/notifications/{notifId}": { "schema": "AppNotification", "description": "In-app notifications and group notices" },
+    "/sundayVouchers/{voucherId}": { "schema": "SundayVoucherCredit", "description": "Voucher credits from cancelled Sundays" }
+  }
+}

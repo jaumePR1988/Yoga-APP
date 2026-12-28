@@ -1,0 +1,25 @@
+{
+  "name": "Shaleta — Laura Griera",
+  "short_name": "Shaleta",
+  "description": "Espacio de yoga Shaleta, domingos en Gallecs y sala, retiros y talleres Arte y Asana.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#E9E7DA",
+  "theme_color": "#E9E7DA",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

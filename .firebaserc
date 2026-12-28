@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "shaleta-yoga-laura",
+    "production": "shaleta-yoga-laura"
+  }
+}
