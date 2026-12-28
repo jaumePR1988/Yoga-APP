@@ -12,7 +12,6 @@ import {
   Sparkles,
   UserCircle2,
   Waves,
-  X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { useYogaAudio } from '../../audio/AudioContext';
@@ -21,13 +20,14 @@ import { formatEur } from '../../domain/financeMath';
 import { formatHumanDateRange } from '../../domain/dateUtils';
 import { buildWhatsAppUrl, getMonthLabel } from '../../domain/quotaRules';
 import { signInWithGoogle } from '../../firebase/auth';
-import type { EventKind, GalleryItem, StudioEvent } from '../../types/domain';
+import type { EventKind, StudioEvent } from '../../types/domain';
 import { AudioPillButton } from '../../components/shell/AudioPillSheet';
 import { BottomTabBar } from '../../components/shell/BottomTabBar';
 import { BottomSheet } from '../../components/shell/BottomSheet';
 import { ShaletaLogo } from '../../components/shell/ShaletaLogo';
 import type { CheckoutPayload } from '../../components/shell/HybridCheckoutSheet';
 import { PublicEventSheet } from '../../components/shared/EventDetailContent';
+import { GalleryBrowser } from '../../components/shared/GalleryBrowser';
 
 interface VisitorAppProps {
   onCheckout: (payload: CheckoutPayload) => void;
@@ -42,9 +42,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
   const [agendaFilter, setAgendaFilter] = useState<'ALL' | EventKind>('ALL');
   const [agendaView, setAgendaView] = useState<'list' | 'calendar'>('list');
   const [calYm, setCalYm] = useState(() => new Date().toISOString().slice(0, 7));
-  const [galleryFilter, setGalleryFilter] = useState<'ALL' | GalleryItem['category']>('ALL');
   const [selectedEvent, setSelectedEvent] = useState<StudioEvent | null>(null);
-  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [openNormId, setOpenNormId] = useState<string>(state.settings.normativaSections[0]?.id ?? '');
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [wlPlan, setWlPlan] = useState('2 días/sem (50 €)');
@@ -53,7 +51,6 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
   const [wlDay, setWlDay] = useState('Martes y Jueves');
   const [wlInjury, setWlInjury] = useState('');
   const mainRef = useRef<HTMLElement>(null);
-  const swipeStartX = useRef<number | null>(null);
 
   const tabs = [
     { id: 'home', label: t.nav.visitor.home, icon: Home },
@@ -66,30 +63,9 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
   const filteredEvents =
     agendaFilter === 'ALL' ? publicEvents : publicEvents.filter((e) => e.kind === agendaFilter);
 
-  const publishedGallery = state.gallery.filter((g) => g.published);
-  const filteredGallery =
-    galleryFilter === 'ALL'
-      ? publishedGallery
-      : publishedGallery.filter((g) => g.category === galleryFilter);
-
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [activeTab]);
-
-  useEffect(() => {
-    if (lightboxIdx === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxIdx(null);
-      else if (e.key === 'ArrowRight')
-        setLightboxIdx((curr) => (curr === null ? null : (curr + 1) % filteredGallery.length));
-      else if (e.key === 'ArrowLeft')
-        setLightboxIdx((curr) =>
-          curr === null ? null : (curr - 1 + filteredGallery.length) % filteredGallery.length
-        );
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxIdx, filteredGallery.length]);
 
   const handleSignIn = async () => {
     const res = await signInWithGoogle();
@@ -473,70 +449,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
               </>
             )}
 
-            {activeTab === 'gallery' && (
-              <>
-                <div>
-                  <h1 className="font-serif text-[29px] leading-tight text-ink-obsidian">Galería</h1>
-                  <p className="text-[12px] text-ink-stone mt-0.5">
-                    Imágenes de nuestras clases en sala, Gallecs, retiros y talleres creativos.
-                  </p>
-                </div>
-
-                <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
-                  {([
-                    ['ALL', t.common.all],
-                    ['SHALETA', 'Shaleta'],
-                    ['SUNDAY_GALLECS', 'Gallecs'],
-                    ['RETREAT', 'Retiros'],
-                    ['ARTE_Y_ASANA', 'Arte y Asana'],
-                    ['PRIVATE', 'Privados'],
-                  ] as const).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setGalleryFilter(id)}
-                      className={`shrink-0 px-3.5 py-2 rounded-full text-[11px] font-semibold border ${
-                        galleryFilter === id
-                          ? 'bg-ink-obsidian text-linen-ivory border-ink-obsidian'
-                          : 'bg-linen-ivory text-ink-earth border-sand'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {filteredGallery.length === 0 ? (
-                  <div className="p-6 rounded-3xl bg-linen-ivory border border-sand text-center space-y-2">
-                    <p className="text-[12px] text-ink-stone">No hay fotografías en esta categoría todavía.</p>
-                    <button
-                      type="button"
-                      onClick={() => setGalleryFilter('ALL')}
-                      className="px-4 py-1.5 rounded-full bg-travertine border border-sand text-[11px] font-semibold text-ink-obsidian"
-                    >
-                      Ver toda la galería
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3">
-                    {filteredGallery.map((item, idx) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setLightboxIdx(idx)}
-                        className="text-left bg-linen-ivory rounded-2xl border border-sand overflow-hidden shadow-card active:scale-95 transition-transform"
-                      >
-                        <img src={item.imageUrl} alt={pick(item.title)} className="w-full aspect-[4/5] object-cover" />
-                        <div className="p-2.5">
-                          <p className="text-[12px] font-semibold text-ink-obsidian truncate">{pick(item.title)}</p>
-                          <p className="text-[10px] text-ink-stone line-clamp-1">{pick(item.caption)}</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
+            {activeTab === 'gallery' && <GalleryBrowser items={state.gallery} />}
 
             {activeTab === 'studio' && (
               <>
@@ -734,83 +647,6 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
         onClose={() => setSelectedEvent(null)}
         onCheckout={onCheckout}
       />
-
-      {/* Lightbox with mobile swipe */}
-      <AnimatePresence>
-        {lightboxIdx !== null && filteredGallery[lightboxIdx] && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setLightboxIdx(null);
-            }}
-            onTouchStart={(e) => {
-              swipeStartX.current = e.touches[0]?.clientX ?? null;
-            }}
-            onTouchEnd={(e) => {
-              if (swipeStartX.current === null) return;
-              const dx = (e.changedTouches[0]?.clientX ?? swipeStartX.current) - swipeStartX.current;
-              swipeStartX.current = null;
-              if (Math.abs(dx) > 45) {
-                setLightboxIdx((curr) =>
-                  curr === null
-                    ? null
-                    : dx < 0
-                      ? (curr + 1) % filteredGallery.length
-                      : (curr - 1 + filteredGallery.length) % filteredGallery.length
-                );
-              }
-            }}
-            className="absolute inset-0 z-[60] bg-ink-obsidian/95 flex flex-col items-center justify-between p-5 text-linen-ivory"
-          >
-            <div className="w-full flex items-center justify-between pt-6">
-              <span className="text-[12px] tabular-nums opacity-80">
-                {lightboxIdx + 1} / {filteredGallery.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => setLightboxIdx(null)}
-                aria-label="Cerrar galería"
-                className="w-10 h-10 rounded-full bg-linen-ivory/15 flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <img
-              src={filteredGallery[lightboxIdx].imageUrl}
-              alt={pick(filteredGallery[lightboxIdx].title)}
-              className="max-h-[62%] w-full object-contain rounded-2xl"
-            />
-            <div className="w-full space-y-4 pb-6">
-              <div className="text-center">
-                <h3 className="font-serif text-[24px]">{pick(filteredGallery[lightboxIdx].title)}</h3>
-                <p className="text-[12px] text-linen-logo/80 mt-0.5">{pick(filteredGallery[lightboxIdx].caption)}</p>
-              </div>
-              <div className="flex justify-center gap-4">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLightboxIdx((lightboxIdx - 1 + filteredGallery.length) % filteredGallery.length)
-                  }
-                  aria-label="Anterior"
-                  className="w-11 h-11 rounded-full bg-linen-ivory/15 flex items-center justify-center"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightboxIdx((lightboxIdx + 1) % filteredGallery.length)}
-                  aria-label="Siguiente"
-                  className="w-11 h-11 rounded-full bg-linen-ivory/15 flex items-center justify-center"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Shaleta Waitlist / Plaza Request Sheet */}
       <BottomSheet

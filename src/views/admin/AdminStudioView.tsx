@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, LogOut, Plus, Trash2 } from 'lucide-react';
+import { Camera, Cloud, LogOut, Plus, Trash2 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { signOutUser } from '../../firebase/auth';
@@ -45,6 +45,26 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
   const [photoCategory, setPhotoCategory] = useState<GalleryItem['category']>('SHALETA');
   const [photoUrl, setPhotoUrl] = useState('/images/hero-shaleta.jpg');
   const [newClosureDate, setNewClosureDate] = useState('');
+
+  const compressGalleryPhoto = (file: File, onDone: (dataUrl: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        onDone(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     setWa(state.settings.whatsappContactE164);
@@ -359,7 +379,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
         open={addPhotoOpen}
         onClose={() => setAddPhotoOpen(false)}
         title="Añadir fotografía"
-        subtitle="Visible en la galería pública de Shaleta"
+        subtitle="Visible en la pestaña Galería (Alumnas y Visitantes)"
       >
         <form onSubmit={handleAddPhoto} className="space-y-3">
           <input
@@ -389,8 +409,28 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
             <option value="ARTE_Y_ASANA">Arte y Asana</option>
             <option value="PRIVATE">Privados</option>
           </select>
-          <div className="space-y-1.5">
-            <p className="text-[11px] text-ink-stone">Elige imagen del estudio o pega una URL</p>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <img
+                src={photoUrl || '/images/hero-shaleta.jpg'}
+                alt="Vista previa"
+                className="w-16 h-12 rounded-xl object-cover border border-sand shrink-0"
+              />
+              <label className="flex-1 py-2.5 px-3 rounded-xl bg-linen-ivory border border-sand text-[12px] font-semibold text-ink-obsidian inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95">
+                <Camera className="w-4 h-4 text-terracotta" />
+                <span>Subir foto desde mi móvil / galería</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(ev) => {
+                    const f = ev.target.files?.[0];
+                    if (f) compressGalleryPhoto(f, setPhotoUrl);
+                  }}
+                />
+              </label>
+            </div>
+            <p className="text-[11px] text-ink-stone">O elige imagen del estudio o pega una URL</p>
             <div className="grid grid-cols-3 gap-1.5">
               {PRESET_GALLERY_IMAGES.map((p) => (
                 <button

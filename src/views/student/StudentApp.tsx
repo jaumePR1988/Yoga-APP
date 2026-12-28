@@ -14,6 +14,7 @@ import {
   ExternalLink,
   FileText,
   Home,
+  Images,
   KeyRound,
   Lock,
   LogOut,
@@ -44,6 +45,7 @@ import { BottomTabBar } from '../../components/shell/BottomTabBar';
 import { BottomSheet } from '../../components/shell/BottomSheet';
 import type { CheckoutPayload } from '../../components/shell/HybridCheckoutSheet';
 import { PublicEventSheet } from '../../components/shared/EventDetailContent';
+import { GalleryBrowser } from '../../components/shared/GalleryBrowser';
 
 interface StudentAppProps {
   onCheckout: (payload: CheckoutPayload) => void;
@@ -72,7 +74,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     toast,
   } = useAppState();
 
-  const [activeTab, setActiveTab] = useState<'home' | 'classes' | 'experiences' | 'profile'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'classes' | 'experiences' | 'gallery' | 'profile'>('home');
   const [classesSegment, setClassesSegment] = useState<'shaleta' | 'sundays'>('shaleta');
   const [classesView, setClassesView] = useState<'list' | 'calendar'>('list');
   const [calMonth, setCalMonth] = useState(() => {
@@ -215,6 +217,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     { id: 'home', label: t.nav.student.home, icon: Home, badge: unreadCount },
     { id: 'classes', label: t.nav.student.classes, icon: CalendarDays },
     { id: 'experiences', label: t.nav.student.experiences, icon: Compass },
+    { id: 'gallery', label: t.nav.student.gallery, icon: Images },
     { id: 'profile', label: t.nav.student.profile, icon: User },
   ];
 
@@ -1083,6 +1086,8 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                 </div>
               </>
             )}
+
+            {activeTab === 'gallery' && <GalleryBrowser items={state.gallery} />}
 
             {activeTab === 'profile' && (
               <>

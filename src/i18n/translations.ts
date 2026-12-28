@@ -25,7 +25,8 @@ export const translations = {
       student: {
         home: 'Inicio',
         classes: 'Clases',
-        experiences: 'Experiencias',
+        experiences: 'Retiros',
+        gallery: 'Galería',
         profile: 'Perfil',
       },
       coach: {
@@ -187,7 +188,8 @@ export const translations = {
       student: {
         home: 'Inici',
         classes: 'Classes',
-        experiences: 'Experiències',
+        experiences: 'Retirs',
+        gallery: 'Galeria',
         profile: 'Perfil',
       },
       coach: {
