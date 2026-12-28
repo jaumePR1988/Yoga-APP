@@ -67,24 +67,11 @@
   z-index: 40;
 }
 
-/* Desktop zen bamboo & travertine gallery backdrop */
+/* Clean neutral desktop gallery backdrop (all organic bamboo/water visuals live inside the mobile screen) */
 .studio-backdrop {
-  background-color: #E5E1D4;
-  background-image:
-    radial-gradient(circle at 50% 45%, rgba(246, 244, 236, 0.42) 0%, rgba(233, 231, 218, 0.62) 60%, rgba(215, 209, 193, 0.78) 100%),
-    url('/images/bg-zen-bamboo.jpg');
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-/* Feathered bamboo shadow frame keeping pure #E9E7DA center for seamless logo fusion */
-.zen-edge-frame {
-  background-image: url('/images/bg-zen-bamboo.jpg');
-  background-size: cover;
-  background-position: center;
-  -webkit-mask-image: radial-gradient(ellipse 68% 54% at 50% 42%, transparent 28%, rgba(0, 0, 0, 0.55) 70%, rgba(0, 0, 0, 0.9) 100%);
-  mask-image: radial-gradient(ellipse 68% 54% at 50% 42%, transparent 28%, rgba(0, 0, 0, 0.55) 70%, rgba(0, 0, 0, 0.9) 100%);
+  background:
+    radial-gradient(circle at 50% 25%, rgba(252, 250, 244, 0.85) 0%, rgba(234, 231, 219, 0.72) 55%, rgba(215, 209, 193, 0.9) 100%),
+    linear-gradient(160deg, #ECE9DD 0%, #DFD9C9 100%);
 }
 
 /* Frosted glass iOS chrome */

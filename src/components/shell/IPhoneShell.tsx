@@ -66,9 +66,24 @@ export const IPhoneShell: React.FC<IPhoneShellProps> = ({ children }) => {
               : 'md:w-[393px] md:h-[min(852px,calc(100vh-48px))] md:rounded-[44px] md:ring-[5px] md:ring-[#1e1b18]'
           }`}
         >
+          {/* Mobile-native 9:16 bamboo & eucalyptus ambient layer inside the phone screen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 opacity-[0.26] bg-cover bg-center"
+            style={{ backgroundImage: "url('/images/bg-zen-mobile.jpg')" }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(246,244,236,0.38) 0%, rgba(246,244,236,0.52) 45%, rgba(246,244,236,0.62) 100%)',
+            }}
+          />
+
           {/* Realistic iOS Status Bar + Dynamic Island (Desktop bezel mode only) */}
           {!fullscreen && (
-            <div className="hidden md:flex items-center justify-between px-6 pt-3 pb-2 shrink-0 bg-linen-canvas z-30 select-none">
+            <div className="hidden md:flex items-center justify-between px-6 pt-3 pb-2 shrink-0 bg-transparent relative z-30 select-none">
               <span className="text-[13px] font-semibold tabular-nums text-ink-obsidian w-12">
                 {clock}
               </span>
@@ -100,21 +115,6 @@ export const IPhoneShell: React.FC<IPhoneShellProps> = ({ children }) => {
               </div>
             </div>
           )}
-
-          {/* Discreet organic bamboo & travertine ambient layer visible inside mobile screen */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 opacity-[0.22] bg-cover bg-center"
-            style={{ backgroundImage: "url('/images/bg-zen-bamboo.jpg')" }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(246,244,236,0.52) 0%, rgba(246,244,236,0.22) 45%, rgba(246,244,236,0.58) 100%)',
-            }}
-          />
 
           {/* Main App Viewport */}
           <div className="relative z-10 flex-1 flex flex-col min-h-0 overflow-hidden">

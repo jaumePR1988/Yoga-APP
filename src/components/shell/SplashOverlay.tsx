@@ -128,10 +128,19 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
       exit={{ opacity: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } }}
       className="absolute inset-0 z-[70] bg-linen-logo flex flex-col overflow-hidden select-none"
     >
-      {/* Subtle sun-dappled bamboo framing visible inside the real mobile screen, pure #E9E7DA center */}
+      {/* Mobile-native 9:16 bamboo & eucalyptus background inside the phone screen */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 opacity-[0.36] zen-edge-frame"
+        className="pointer-events-none absolute inset-0 z-0 opacity-[0.68] bg-cover bg-center"
+        style={{ backgroundImage: "url('/images/bg-zen-mobile.jpg')" }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 85% 65% at 50% 42%, rgba(233,231,218,0.45) 0%, rgba(233,231,218,0.18) 100%)',
+        }}
       />
       <AnimatePresence mode="wait">
         {phase === 'preloader' ? (
@@ -159,7 +168,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.35, duration: 0.7 }}
-              className="font-serif italic text-[22px] text-ink-earth mt-2 tracking-wide"
+              className="font-serif italic text-[22px] text-ink-earth mt-6 tracking-wide"
             >
               {t.brand.splashLine}
             </motion.p>
@@ -192,14 +201,14 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
             className="relative z-10 flex-1 flex flex-col min-h-0 bg-transparent safe-top safe-bottom"
           >
             {/* Top discreet audio + language controls */}
-            <div className="shrink-0 flex items-center justify-between px-5 pt-4 pb-1">
+            <div className="shrink-0 flex items-center justify-between px-5 pt-3 pb-1">
               <button
                 type="button"
                 onClick={() => setMusicEnabled((v) => !v)}
                 className={`h-8 px-3 rounded-full border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors active:scale-95 ${
                   musicEnabled
                     ? 'bg-eucalyptus-soft/90 border-eucalyptus/35 text-eucalyptus-deep'
-                    : 'bg-linen-ivory/75 border-sand text-ink-stone'
+                    : 'bg-linen-ivory/80 border-sand text-ink-stone'
                 }`}
               >
                 {musicEnabled ? (
@@ -219,7 +228,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
               </button>
 
               <div
-                className="inline-flex items-center p-0.5 rounded-full bg-linen-ivory/75 border border-sand"
+                className="inline-flex items-center p-0.5 rounded-full bg-linen-ivory/80 border border-sand"
                 role="group"
                 aria-label="Idioma"
               >
@@ -241,11 +250,11 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
             </div>
 
             {/* Scrollable luxury profile access body */}
-            <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-8 pt-0 flex flex-col justify-between gap-4">
-              {/* Large Seamless Brand Emblem (exact #E9E7DA fusion) */}
-              <div className="flex flex-col items-center text-center -mt-1">
+            <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-6 pt-2 flex flex-col justify-between gap-3">
+              {/* Transparent Brand Emblem floating natively over zen bamboo/linen */}
+              <div className="flex flex-col items-center text-center pt-2 pb-1">
                 <ShaletaLogo size="access" />
-                <p className="text-[11px] uppercase tracking-[0.2em] text-ink-stone -mt-2">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-ink-earth mt-3 font-medium">
                   {lang === 'ca' ? 'Tria el teu perfil' : 'Elige tu perfil'}
                 </p>
               </div>

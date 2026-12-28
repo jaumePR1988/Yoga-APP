@@ -9,24 +9,23 @@ interface ShaletaLogoProps {
 export const ShaletaLogo: React.FC<ShaletaLogoProps> = ({
   className = '',
   size = 'md',
-  blend = false,
 }) => {
   const sizeClass =
     size === 'splash'
-      ? 'w-80 h-80 max-w-[84vw]'
+      ? 'w-60 max-w-[74vw] h-auto'
       : size === 'access'
-        ? 'w-52 h-52'
+        ? 'w-44 h-auto'
         : size === 'lg'
-          ? 'w-36 h-36'
+          ? 'w-36 h-auto'
           : size === 'sm'
-            ? 'w-12 h-12'
-            : 'w-20 h-20';
+            ? 'w-10 h-auto'
+            : 'w-24 h-auto';
 
   return (
     <img
-      src="/images/shaleta-logo.jpg"
+      src="/images/shaleta-logo-transparent.png"
       alt="Shaleta — Laura Griera"
-      className={`${sizeClass} object-contain select-none ${blend ? 'mix-blend-multiply' : ''} ${className}`}
+      className={`${sizeClass} object-contain select-none ${className}`}
       draggable={false}
     />
   );
