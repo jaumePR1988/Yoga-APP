@@ -207,6 +207,79 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
         </div>
       </div>
 
+      {/* Editable Normativa del estudio */}
+      <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-serif text-[20px] text-ink-obsidian">Normativa del estudio</h3>
+          <button
+            type="button"
+            onClick={() =>
+              updateStudioSettings({
+                ...state.settings,
+                normativaSections: [
+                  ...state.settings.normativaSections,
+                  {
+                    id: `norm-${Date.now()}`,
+                    title: { es: 'Nueva norma', ca: 'Nova norma' },
+                    body: { es: 'Escribe aquí el detalle de la norma.', ca: 'Escriu aquí el detall de la norma.' },
+                  },
+                ],
+              })
+            }
+            className="px-2.5 py-1 rounded-full bg-travertine border border-sand text-[10px] font-semibold text-ink-obsidian"
+          >
+            + Apartado
+          </button>
+        </div>
+        <div className="space-y-2.5">
+          {state.settings.normativaSections.map((sec) => (
+            <div key={sec.id} className="p-3 rounded-xl bg-linen-canvas border border-sand/80 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={sec.title[lang]}
+                  onChange={(e) =>
+                    updateStudioSettings({
+                      ...state.settings,
+                      normativaSections: state.settings.normativaSections.map((x) =>
+                        x.id === sec.id ? { ...x, title: { ...x.title, [lang]: e.target.value } } : x
+                      ),
+                    })
+                  }
+                  className="flex-1 rounded-lg bg-linen-ivory border border-sand px-2.5 py-1 text-[12px] font-semibold text-ink-obsidian"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateStudioSettings({
+                      ...state.settings,
+                      normativaSections: state.settings.normativaSections.filter((x) => x.id !== sec.id),
+                    })
+                  }
+                  aria-label="Eliminar apartado"
+                  className="p-1 text-ink-stone hover:text-clay"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                value={sec.body[lang]}
+                onChange={(e) =>
+                  updateStudioSettings({
+                    ...state.settings,
+                    normativaSections: state.settings.normativaSections.map((x) =>
+                      x.id === sec.id ? { ...x, body: { ...x.body, [lang]: e.target.value } } : x
+                    ),
+                  })
+                }
+                className="w-full rounded-lg bg-linen-ivory border border-sand px-2.5 py-1.5 text-[11px] text-ink-earth leading-snug"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Gallery curation */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">

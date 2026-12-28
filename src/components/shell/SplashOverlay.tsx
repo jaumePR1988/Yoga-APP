@@ -45,7 +45,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
 
   const handleSelectProfile = async (selectedRole: AppRole) => {
     if (musicEnabled && !playing) {
-      await startWithPreset('bowls');
+      await startWithPreset('rain');
     } else if (!musicEnabled && playing) {
       await togglePlay();
     }
@@ -62,7 +62,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
       } else if (res.user) {
         setExternalAuthUrl(null);
         if (musicEnabled && !playing) {
-          await startWithPreset('bowls');
+          await startWithPreset('rain');
         }
         toast(
           lang === 'ca'

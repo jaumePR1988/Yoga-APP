@@ -20,11 +20,11 @@ export const YogaAudioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [preset, setPreset] = useState<AudioPresetId>(() => {
     try {
       const saved = window.localStorage.getItem('shaleta_audio_preset');
-      if (saved === 'bowls' || saved === 'gallecs' || saved === 'shaleta') return saved;
+      if (saved === 'rain' || saved === 'gallecs' || saved === 'shaleta') return saved;
     } catch {
       // ignore
     }
-    return 'bowls';
+    return 'rain';
   });
   const [volume, setVolume] = useState<number>(() => {
     try {

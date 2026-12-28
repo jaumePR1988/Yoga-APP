@@ -11,6 +11,11 @@ import type {
   StudioSettings,
   StudentRecord,
 } from '../types/domain';
+import {
+  getFirstTuesdayOfNextMonth,
+  getNextWeekday,
+  getNextWeekendRange,
+} from '../domain/dateUtils';
 
 function pad(n: number) {
   return String(n).padStart(2, '0');
@@ -424,7 +429,7 @@ export function createSeedState(): ShaletaState {
   // Add a guaranteed 5th-week Tuesday session if current month only has 4 Tuesdays
   const tueSessions = sessions.filter((s) => s.dayOfWeek === 'TUE');
   if (tueSessions.length === 4) {
-    const fifthDate = `${nextYm}-02`;
+    const fifthDate = getFirstTuesdayOfNextMonth(currentYear, currentMonthIdx);
     sessions.push({
       id: fifthDate,
       dateKey: fifthDate,
@@ -516,6 +521,13 @@ export function createSeedState(): ShaletaState {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   };
 
+  // Real-calendar dates so every Sunday, Saturday workshop, and Fri-Sun retreat matches the actual calendar
+  const retreatRange = getNextWeekendRange(now, 18); // Always Friday -> Sunday
+  const nextSundaySala = getNextWeekday(now, 0, 1); // Next real Sunday
+  const nextSundayGallecs = getNextWeekday(now, 0, 8); // Following real Sunday
+  const nextSaturdayWorkshop = getNextWeekday(now, 6, 3); // Next real Saturday
+  const nextSaturdayPrivate = getNextWeekday(now, 6, 10); // Following real Saturday
+
   const events: StudioEvent[] = [
     {
       id: 'evt-retreat-montseny',
@@ -526,8 +538,8 @@ export function createSeedState(): ShaletaState {
       description:
         'Un retiro íntimo de tres días en Masía Can Oliva para volver al cuerpo, ralentizar el ritmo y reconectar con la respiración y la naturaleza mediterránea. Incluye prácticas de Hatha, Yin, meditación guiada, senderismo consciente y alimentación vegetariana de proximidad.',
       coverImageUrl: '/images/retreat-masia.jpg',
-      startDate: plusDays(26),
-      endDate: plusDays(28),
+      startDate: retreatRange.startDate,
+      endDate: retreatRange.endDate,
       startTime: '17:00',
       endTime: '16:30',
       nights: 2,
@@ -615,8 +627,8 @@ export function createSeedState(): ShaletaState {
       description:
         'Sesión especial de domingo por la mañana en sala cálida con luz natural. Mínimo 7 asistentes y máximo 14 para garantizar acompañamiento cercano. Sin cancelación ni reembolso (puedes solicitar cesión a una amiga vía Laura).',
       coverImageUrl: '/images/sunday-sala.jpg',
-      startDate: plusDays(1), // alert 24-36h with <7 quorum!
-      endDate: plusDays(1),
+      startDate: nextSundaySala,
+      endDate: nextSundaySala,
       startTime: '10:30',
       endTime: '12:00',
       nights: 0,
@@ -683,8 +695,8 @@ export function createSeedState(): ShaletaState {
       description:
         'Práctica orgánica al aire libre en el espacio natural de Gallecs. Trae tu esterilla, agua y capa ligera. Mínimo 7 personas para salir adelante; política sin cancelación (solo aviso de ausencia o cesión a una amiga vía Laura). En caso de lluvia ofrecemos reembolso o bono.',
       coverImageUrl: '/images/gallecs-outdoor.jpg',
-      startDate: plusDays(8),
-      endDate: plusDays(8),
+      startDate: nextSundayGallecs,
+      endDate: nextSundayGallecs,
       startTime: '09:30',
       endTime: '11:00',
       nights: 0,
@@ -766,8 +778,8 @@ export function createSeedState(): ShaletaState {
       description:
         'Una mañana creativa uniendo movimiento consciente y expresión manual. Empezamos con 60 minutos de yoga para abrir la escucha sensorial y continuamos modelando arcilla de terracota y pintando botánica mediterránea en papel de algodón. Materiales y desayuno saludable incluidos.',
       coverImageUrl: '/images/arte-y-asana.jpg',
-      startDate: plusDays(5), // triggers 7-day balance reminder!
-      endDate: plusDays(5),
+      startDate: nextSaturdayWorkshop,
+      endDate: nextSaturdayWorkshop,
       startTime: '10:00',
       endTime: '13:30',
       nights: 0,
@@ -842,8 +854,8 @@ export function createSeedState(): ShaletaState {
       description:
         'Diseñamos sesiones de yoga personalizadas o talleres de bienestar (aromaterapia, arte y asana, sonido) para grupos privados, empresas o acompañamiento individual 1:1. Cuéntanos tu idea, fecha y lugar.',
       coverImageUrl: '/images/private-events.jpg',
-      startDate: plusDays(14),
-      endDate: plusDays(14),
+      startDate: nextSaturdayPrivate,
+      endDate: nextSaturdayPrivate,
       startTime: 'A convenir',
       endTime: 'A convenir',
       nights: 0,

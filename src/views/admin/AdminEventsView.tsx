@@ -14,6 +14,12 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { calculateEventFinancials, formatEur } from '../../domain/financeMath';
+import {
+  formatHumanDateRange,
+  formatWeekdayLong,
+  isSunday,
+  nearestSunday,
+} from '../../domain/dateUtils';
 import { buildWhatsAppUrl } from '../../domain/quotaRules';
 import type { EventExpense, RetreatHouse, StudioEvent } from '../../types/domain';
 import { BottomSheet } from '../../components/shell/BottomSheet';
@@ -68,14 +74,22 @@ export const AdminEventsView: React.FC = () => {
   const [hOrgPays, setHOrgPays] = useState(false);
   const [hCap, setHCap] = useState('14');
 
-  // New event form
+  // New event form (default to real upcoming Sunday)
   const [newEvtOpen, setNewEvtOpen] = useState(false);
   const [neKind, setNeKind] = useState<'RETREAT' | 'SUNDAY_INDOOR' | 'SUNDAY_GALLECS' | 'ARTE_Y_ASANA'>('SUNDAY_INDOOR');
   const [neTitle, setNeTitle] = useState('');
-  const [neDate, setNeDate] = useState(new Date().toISOString().slice(0, 10));
+  const [neDate, setNeDate] = useState(() => nearestSunday(new Date().toISOString().slice(0, 10)));
   const [nePrice, setNePrice] = useState('18');
   const [neDeposit, setNeDeposit] = useState('0');
   const [neLocation, setNeLocation] = useState('Espai Shaleta · Mollet del Vallès');
+
+  // Edit existing event fields
+  const [edTitle, setEdTitle] = useState('');
+  const [edStartDate, setEdStartDate] = useState('');
+  const [edEndDate, setEdEndDate] = useState('');
+  const [edStartTime, setEdStartTime] = useState('');
+  const [edEndTime, setEdEndTime] = useState('');
+  const [edLocationName, setEdLocationName] = useState('');
 
   // Sunday cancel confirmation sheet
   const [sundayCancelTarget, setSundayCancelTarget] = useState<StudioEvent | null>(null);
@@ -102,6 +116,12 @@ export const AdminEventsView: React.FC = () => {
     setDetailTab('finance');
     setCanvaTitle(evt.canvaAsset?.title ?? '');
     setCanvaUrl(evt.canvaAsset?.url ?? '');
+    setEdTitle(evt.title);
+    setEdStartDate(evt.startDate);
+    setEdEndDate(evt.endDate);
+    setEdStartTime(evt.startTime);
+    setEdEndTime(evt.endTime);
+    setEdLocationName(evt.location.exactName);
     setSimPax(evt.maxParticipants ? Math.min(10, evt.maxParticipants) : 10);
   };
 
@@ -1117,6 +1137,108 @@ export const AdminEventsView: React.FC = () => {
                     </a>
                   </div>
 
+                  {/* Full Event Details & Real-Calendar Dates Editor */}
+                  <div className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
+                    <p className="text-[12px] font-semibold text-ink-obsidian">
+                      Editar datos y fechas del evento
+                    </p>
+                    <input
+                      type="text"
+                      value={edTitle}
+                      onChange={(e) => setEdTitle(e.target.value)}
+                      placeholder="Título"
+                      className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="text-[10px] text-ink-stone">Inicio ({formatWeekdayLong(edStartDate)})</span>
+                        <input
+                          type="date"
+                          value={edStartDate}
+                          onChange={(e) => {
+                            setEdStartDate(e.target.value);
+                            if (edEndDate < e.target.value || activeEvent.kind !== 'RETREAT') {
+                              setEdEndDate(e.target.value);
+                            }
+                          }}
+                          className="mt-0.5 w-full rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-ink-stone">Fin ({formatWeekdayLong(edEndDate)})</span>
+                        <input
+                          type="date"
+                          value={edEndDate}
+                          onChange={(e) => setEdEndDate(e.target.value)}
+                          className="mt-0.5 w-full rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                        />
+                      </label>
+                    </div>
+                    {(activeEvent.kind === 'SUNDAY_INDOOR' || activeEvent.kind === 'SUNDAY_GALLECS') &&
+                      edStartDate &&
+                      !isSunday(edStartDate) && (
+                        <div className="p-2.5 rounded-xl bg-ochre-soft border border-ochre/35 flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] text-ochre-deep font-medium">
+                            El {formatHumanDateRange(edStartDate)} es {formatWeekdayLong(edStartDate)}, no domingo.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const sun = nearestSunday(edStartDate);
+                              setEdStartDate(sun);
+                              setEdEndDate(sun);
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-ochre text-linen-ivory text-[10px] font-semibold shrink-0"
+                          >
+                            Ajustar a domingo
+                          </button>
+                        </div>
+                      )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="time"
+                        value={edStartTime}
+                        onChange={(e) => setEdStartTime(e.target.value)}
+                        className="rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                      />
+                      <input
+                        type="time"
+                        value={edEndTime}
+                        onChange={(e) => setEdEndTime(e.target.value)}
+                        className="rounded-xl bg-linen-canvas border border-sand px-2.5 py-1.5 text-[12px] tabular-nums"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={edLocationName}
+                      onChange={(e) => setEdLocationName(e.target.value)}
+                      placeholder="Ubicación exacta"
+                      className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        upsertEvent({
+                          ...activeEvent,
+                          title: edTitle.trim() || activeEvent.title,
+                          startDate: edStartDate || activeEvent.startDate,
+                          endDate: edEndDate || edStartDate || activeEvent.endDate,
+                          startTime: edStartTime || activeEvent.startTime,
+                          endTime: edEndTime || activeEvent.endTime,
+                          accountingMonth: (edStartDate || activeEvent.startDate).slice(0, 7),
+                          location: {
+                            ...activeEvent.location,
+                            exactName: edLocationName.trim() || activeEvent.location.exactName,
+                          },
+                        });
+                        toast('Datos y fechas del evento actualizados.', 'success');
+                      }}
+                      className="w-full py-2.5 rounded-full bg-ink-obsidian text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
+                    >
+                      Guardar cambios del evento
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1150,6 +1272,9 @@ export const AdminEventsView: React.FC = () => {
               setNeKind(k);
               setNePrice(k === 'RETREAT' ? '260' : k === 'ARTE_Y_ASANA' ? '45' : k === 'SUNDAY_GALLECS' ? '15' : '18');
               setNeDeposit(k === 'RETREAT' ? '80' : k === 'ARTE_Y_ASANA' ? '15' : '0');
+              if (k === 'SUNDAY_INDOOR' || k === 'SUNDAY_GALLECS') {
+                setNeDate((d) => nearestSunday(d));
+              }
             }}
             className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
           >
@@ -1168,7 +1293,7 @@ export const AdminEventsView: React.FC = () => {
           />
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="text-[10px] text-ink-stone">Fecha</span>
+              <span className="text-[10px] text-ink-stone">Fecha ({formatWeekdayLong(neDate)})</span>
               <input
                 type="date"
                 value={neDate}
@@ -1187,6 +1312,20 @@ export const AdminEventsView: React.FC = () => {
               />
             </label>
           </div>
+          {(neKind === 'SUNDAY_INDOOR' || neKind === 'SUNDAY_GALLECS') && neDate && !isSunday(neDate) && (
+            <div className="p-2.5 rounded-xl bg-ochre-soft border border-ochre/35 flex items-center justify-between gap-2">
+              <span className="text-[10.5px] text-ochre-deep font-medium">
+                Esta fecha cae en {formatWeekdayLong(neDate)}, no en domingo.
+              </span>
+              <button
+                type="button"
+                onClick={() => setNeDate(nearestSunday(neDate))}
+                className="px-2.5 py-1 rounded-full bg-ochre text-linen-ivory text-[10px] font-semibold shrink-0"
+              >
+                Ajustar a domingo
+              </button>
+            </div>
+          )}
           {(neKind === 'RETREAT' || neKind === 'ARTE_Y_ASANA') && (
             <label className="block">
               <span className="text-[10px] text-ink-stone">Paga y señal (€)</span>

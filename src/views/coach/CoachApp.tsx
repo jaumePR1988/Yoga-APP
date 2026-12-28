@@ -12,11 +12,13 @@ import {
   LogOut,
   MapPin,
   Send,
+  Timer,
   Users,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { useAppState } from '../../context/AppStateContext';
 import { filterVisibleRegularSessions } from '../../domain/quotaRules';
+import { formatHumanDate } from '../../domain/dateUtils';
 import { signOutUser } from '../../firebase/auth';
 import type { RegularSession, StudioEvent } from '../../types/domain';
 import { AudioPillButton } from '../../components/shell/AudioPillSheet';
@@ -41,6 +43,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
     toggleSessionCheckIn,
     markAllSessionPresent,
     updateSessionPracticeNote,
+    completeRegularSession,
     toggleEventCheckIn,
     sendNotification,
     toast,
@@ -55,31 +58,48 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
   const [practiceDraft, setPracticeDraft] = useState('');
+  const [timerSec, setTimerSec] = useState(600); // 10 min Savasana default
+  const [timerRunning, setTimerRunning] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
-  const playSavasanaBell = () => {
+  const playSoftTone = () => {
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
       const now = ctx.currentTime;
-      [396, 792, 1188].forEach((freq, idx) => {
+      [261.63, 329.63, 392.0].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.14 / (idx + 1), now + 0.05);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.8);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.08);
+        gain.gain.linearRampToValueAtTime(0.06, now + idx * 0.08 + 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 3.2);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 3.9);
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 3.4);
       });
-      toast('Campana Savasana.', 'calm');
+      toast('Tono suave de cierre.', 'calm');
     } catch {
-      toast('Campana activada.', 'calm');
+      toast('Tono suave activado.', 'calm');
     }
   };
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setTimerSec((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          playSoftTone();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -469,15 +489,24 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
       {/* Session Roster Sheet */}
       <BottomSheet
         open={Boolean(liveSession)}
-        onClose={() => setSelectedSession(null)}
-        title={`Pasar lista · ${liveSession?.dateKey ?? ''}`}
+        onClose={() => {
+          setTimerRunning(false);
+          setSelectedSession(null);
+        }}
+        title={`Pasar lista · ${liveSession ? formatHumanDate(liveSession.dateKey, lang) : ''}`}
         subtitle={`${liveSession?.occupiedCount ?? 0} / ${liveSession?.capacity ?? 14} asistentes`}
       >
         {liveSession && (() => {
           const injuryList = liveSession.bookings.filter((b) => b.hasInjuryAlert);
+          const recentSequences = state.sessions
+            .filter((s) => s.id !== liveSession.id && (s.practiceNote || s.notes))
+            .slice(-3)
+            .reverse();
+          const mins = Math.floor(timerSec / 60);
+          const secs = timerSec % 60;
           return (
             <div className="space-y-3.5">
-              {/* Quick toolbar: Mark all present + Savasana chime */}
+              {/* Quick toolbar: Mark all present + Soft tone */}
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -489,12 +518,57 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={playSavasanaBell}
+                  onClick={playSoftTone}
                   className="px-3.5 py-2 rounded-full bg-ochre-soft border border-ochre/35 text-ochre-deep text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95"
                 >
                   <BellRing className="w-3.5 h-3.5" />
-                  <span>Cuenco</span>
+                  <span>Tono suave</span>
                 </button>
+              </div>
+
+              {/* Calm practice / Savasana timer */}
+              <div className="p-3 rounded-2xl bg-linen-ivory border border-sand flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Timer className="w-4 h-4 text-eucalyptus-deep shrink-0" />
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-ink-stone font-semibold">
+                      Temporizador en sala
+                    </p>
+                    <p className="font-serif text-[20px] leading-none text-ink-obsidian tabular-nums mt-0.5">
+                      {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {([
+                    [3600, '60m'],
+                    [600, '10m'],
+                    [300, '5m'],
+                  ] as const).map(([secVal, lbl]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        setTimerRunning(false);
+                        setTimerSec(secVal);
+                      }}
+                      className="px-2 py-1 rounded-full bg-travertine border border-sand text-[10px] font-semibold text-ink-earth"
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setTimerRunning((r) => !r)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold ${
+                      timerRunning
+                        ? 'bg-clay-soft text-clay'
+                        : 'bg-eucalyptus text-linen-ivory'
+                    }`}
+                  >
+                    {timerRunning ? 'Pausar' : 'Iniciar'}
+                  </button>
+                </div>
               </div>
 
               {/* Before-class safety checklist (injuries only) */}
@@ -549,7 +623,22 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                 ))}
               </div>
 
-              {/* Operational sequence note */}
+              {/* Recent sequences continuity */}
+              {recentSequences.length > 0 && (
+                <div className="p-3 rounded-2xl bg-linen-ivory border border-sand space-y-1.5">
+                  <p className="text-[10px] uppercase tracking-wider font-semibold text-ink-stone">
+                    Últimas secuencias del estudio
+                  </p>
+                  {recentSequences.map((rs) => (
+                    <p key={rs.id} className="text-[11px] text-ink-earth">
+                      <strong className="text-ink-obsidian">{formatHumanDate(rs.dateKey, lang)}:</strong>{' '}
+                      {rs.practiceNote || rs.notes}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Operational sequence note + Finish session */}
               <div className="p-3 rounded-2xl bg-travertine border border-sand space-y-2">
                 <p className="text-[11px] font-semibold text-ink-obsidian">Nota de secuencia trabajada</p>
                 <textarea
@@ -559,13 +648,28 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                   placeholder={liveSession.practiceNote || 'Ej. Vinyasa suave + apertura de caderas…'}
                   className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12px]"
                 />
-                <button
-                  type="button"
-                  onClick={() => updateSessionPracticeNote(liveSession.id, practiceDraft.trim())}
-                  className="w-full py-2 rounded-full bg-ink-obsidian text-linen-ivory text-[11px] font-semibold active:scale-[0.98]"
-                >
-                  Guardar nota de práctica
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateSessionPracticeNote(liveSession.id, practiceDraft.trim())}
+                    className="flex-1 py-2 rounded-full bg-linen-ivory border border-sand text-ink-obsidian text-[11px] font-semibold active:scale-[0.98]"
+                  >
+                    Guardar nota
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (practiceDraft.trim()) {
+                        updateSessionPracticeNote(liveSession.id, practiceDraft.trim());
+                      }
+                      completeRegularSession(liveSession.id, practiceDraft.trim());
+                      setSelectedSession(null);
+                    }}
+                    className="flex-1 py-2 rounded-full bg-ink-obsidian text-linen-ivory text-[11px] font-semibold active:scale-[0.98]"
+                  >
+                    Finalizar sesión
+                  </button>
+                </div>
               </div>
             </div>
           );

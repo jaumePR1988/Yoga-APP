@@ -63,9 +63,9 @@ export const AudioControlSheet: React.FC = () => {
         ? { label: 'Mantén en calma', count: 8 - breathSec }
         : { label: 'Exhala despacio', count: 14 - breathSec };
 
-  const presets: AudioPresetId[] = ['bowls', 'gallecs', 'shaleta'];
+  const presets: AudioPresetId[] = ['rain', 'gallecs', 'shaleta'];
   const presetBackdrop: Record<AudioPresetId, string> = {
-    bowls: '/images/bg-zen-water.jpg',
+    rain: '/images/bg-zen-water.jpg',
     gallecs: '/images/bg-zen-bamboo.jpg',
     shaleta: '/images/hero-shaleta.jpg',
   };

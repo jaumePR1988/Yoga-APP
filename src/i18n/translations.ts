@@ -50,17 +50,17 @@ export const translations = {
       volume: 'Volumen',
       breathe: 'Respira despacio · Inhala 4s · Exhala 6s',
       presets: {
-        bowls: {
-          name: 'Cuencos Tibetanos',
-          desc: 'Armónicos cálidos en Fa con resonancia suave',
+        rain: {
+          name: 'Lluvia & Calma',
+          desc: 'Murmullo suave de agua con notas serenas de piano',
         },
         gallecs: {
           name: 'Brisa de Gallecs',
-          desc: 'Aire mediterráneo y acorde etéreo de mañana',
+          desc: 'Aire mediterráneo suave y acorde etéreo de mañana',
         },
         shaleta: {
-          name: 'Silencio de Shaleta',
-          desc: 'Bordón grave de quinta con cadencia respiratoria',
+          name: 'Calma de Shaleta',
+          desc: 'Ambiente cálido y estable para respirar en paz',
         },
       },
     },
@@ -212,17 +212,17 @@ export const translations = {
       volume: 'Volum',
       breathe: 'Respira a poc a poc · Inhala 4s · Exhala 6s',
       presets: {
-        bowls: {
-          name: 'Bols Tibetans',
-          desc: 'Harmònics càlids en Fa amb ressonància suau',
+        rain: {
+          name: 'Pluja & Calma',
+          desc: 'Murmuri suau d’aigua amb notes serenes de piano',
         },
         gallecs: {
           name: 'Brisa de Gallecs',
-          desc: 'Aire mediterrani i acord eteri de matí',
+          desc: 'Aire mediterrani suau i acord eteri de matí',
         },
         shaleta: {
-          name: 'Silenci de Shaleta',
-          desc: 'Bordó greu de quinta amb cadència respiratòria',
+          name: 'Calma de Shaleta',
+          desc: 'Ambient càlid i estable per respirar en pau',
         },
       },
     },

@@ -7,7 +7,10 @@ import {
   CalendarPlus,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Compass,
+  Copy,
   ExternalLink,
   FileText,
   Home,
@@ -24,6 +27,7 @@ import { useAppState } from '../../context/AppStateContext';
 import { changeUserPassword, signOutUser } from '../../firebase/auth';
 import { formatEur } from '../../domain/financeMath';
 import { downloadIcsEvent } from '../../domain/calendarExport';
+import { formatHumanDate, formatHumanDateRange } from '../../domain/dateUtils';
 import {
   buildWhatsAppUrl,
   calculateEffectiveMonth,
@@ -70,7 +74,13 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
 
   const [activeTab, setActiveTab] = useState<'home' | 'classes' | 'experiences' | 'profile'>('home');
   const [classesSegment, setClassesSegment] = useState<'shaleta' | 'sundays'>('shaleta');
+  const [classesView, setClassesView] = useState<'list' | 'calendar'>('list');
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'ALL' | 'CLASSES' | 'PAYMENTS' | 'EVENTS'>('ALL');
   const [normOpen, setNormOpen] = useState(false);
   const [absenceTarget, setAbsenceTarget] = useState<RegularSession | null>(null);
   const [sundayAbsenceTarget, setSundayAbsenceTarget] = useState<{
@@ -402,6 +412,32 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                         </p>
                       </div>
                     </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(state.settings.bizumPhone).catch(() => {});
+                          toast(`Bizum copiado: ${state.settings.bizumPhone}`, 'success');
+                        }}
+                        className="flex-1 py-2 rounded-full bg-linen-ivory border border-ochre/35 text-ink-obsidian text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-95"
+                      >
+                        <Copy className="w-3 h-3 text-ochre-deep" />
+                        <span>Copiar Bizum</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const firstName = activeStudent.fullName.split(' ')[0].toUpperCase();
+                          const concept = `SHALETA-${activeStudent.monthlyPaymentMonth}-${firstName}`;
+                          navigator.clipboard?.writeText(concept).catch(() => {});
+                          toast(`Concepto copiado: ${concept}`, 'success');
+                        }}
+                        className="flex-1 py-2 rounded-full bg-linen-ivory border border-ochre/35 text-ink-obsidian text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-95"
+                      >
+                        <Copy className="w-3 h-3 text-ochre-deep" />
+                        <span>Copiar concepto</span>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() =>
@@ -556,14 +592,146 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
               <>
                 <div className="flex items-center justify-between gap-2">
                   <h1 className="font-serif text-[28px] text-ink-obsidian">Clases</h1>
-                  <button
-                    type="button"
-                    onClick={() => setNormOpen(true)}
-                    className="px-3 py-1.5 rounded-full bg-linen-ivory border border-sand text-[11px] font-semibold text-ink-earth"
-                  >
-                    Normativa
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <div className="inline-flex p-0.5 rounded-full bg-travertine border border-sand">
+                      {([
+                        ['list', 'Lista'],
+                        ['calendar', 'Mes'],
+                      ] as const).map(([v, label]) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setClassesView(v)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                            classesView === v ? 'bg-ink-obsidian text-linen-ivory' : 'text-ink-stone'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setNormOpen(true)}
+                      className="px-3 py-1.5 rounded-full bg-linen-ivory border border-sand text-[11px] font-semibold text-ink-earth"
+                    >
+                      Normativa
+                    </button>
+                  </div>
                 </div>
+
+                {classesView === 'calendar' && (() => {
+                  const [y, m] = calMonth.split('-').map(Number);
+                  const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+                  const daysInMonth = new Date(y, m, 0).getDate();
+                  const cells: (number | null)[] = [
+                    ...Array(firstDow).fill(null),
+                    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+                  ];
+                  const shiftMonth = (delta: number) => {
+                    const nd = new Date(y, m - 1 + delta, 1);
+                    setCalMonth(`${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`);
+                  };
+                  return (
+                    <div className="p-3.5 rounded-3xl bg-linen-ivory border border-sand shadow-card space-y-3">
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => shiftMonth(-1)}
+                          aria-label="Mes anterior"
+                          className="w-8 h-8 rounded-full bg-travertine border border-sand flex items-center justify-center text-ink-earth"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <p className="font-serif text-[19px] text-ink-obsidian capitalize">
+                          {getMonthLabel(calMonth)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => shiftMonth(1)}
+                          aria-label="Mes siguiente"
+                          className="w-8 h-8 rounded-full bg-travertine border border-sand flex items-center justify-center text-ink-earth"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-ink-stone">
+                        {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
+                          <span key={d}>{d}</span>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-7 gap-1">
+                        {cells.map((day, idx) => {
+                          if (!day) return <div key={`sc-${idx}`} className="h-10" />;
+                          const dk = `${calMonth}-${String(day).padStart(2, '0')}`;
+                          const sess = state.sessions.find((s) => s.dateKey === dk);
+                          const myB = sess?.bookings.find((b) => b.studentId === activeStudent.id);
+                          const dayEvents = state.events.filter(
+                            (ev) => ev.isPublic && dk >= ev.startDate && dk <= ev.endDate
+                          );
+                          const isBooked =
+                            myB && (myB.status === 'CONFIRMED' || myB.status === 'ATTENDED');
+                          const isAbsent = myB?.status === 'ABSENCE_NOTIFIED';
+                          return (
+                            <button
+                              key={dk}
+                              type="button"
+                              onClick={() => {
+                                if (dayEvents[0]) setSelectedEvent(dayEvents[0]);
+                                else if (sess) {
+                                  setClassesSegment('shaleta');
+                                  setClassesView('list');
+                                }
+                              }}
+                              className={`h-10 rounded-xl flex flex-col items-center justify-center text-[11px] tabular-nums transition-all ${
+                                isBooked
+                                  ? 'bg-eucalyptus-soft border border-eucalyptus/45 text-eucalyptus-deep font-semibold'
+                                  : isAbsent
+                                    ? 'bg-clay-soft border border-clay/35 text-clay'
+                                    : dayEvents.length > 0
+                                      ? 'bg-terracotta-soft/75 border border-terracotta/35 text-ink-obsidian font-semibold'
+                                      : sess
+                                        ? 'bg-travertine/70 text-ink-earth'
+                                        : 'text-ink-stone/80'
+                              }`}
+                            >
+                              <span>{day}</span>
+                              {(sess || dayEvents.length > 0) && (
+                                <span className="flex gap-0.5 mt-0.5">
+                                  {sess && (
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        isBooked ? 'bg-eucalyptus' : isAbsent ? 'bg-clay' : 'bg-ink-stone/50'
+                                      }`}
+                                    />
+                                  )}
+                                  {dayEvents.slice(0, 2).map((ev) => (
+                                    <span
+                                      key={ev.id}
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        ev.kind === 'RETREAT'
+                                          ? 'bg-terracotta'
+                                          : ev.kind === 'ARTE_Y_ASANA'
+                                            ? 'bg-ochre'
+                                            : 'bg-eucalyptus-deep'
+                                      }`}
+                                    />
+                                  ))}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex flex-wrap gap-2.5 pt-1 border-t border-sand/60 text-[10px] text-ink-stone">
+                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-eucalyptus" />Tu clase</span>
+                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-clay" />Ausencia</span>
+                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-terracotta" />Retiros</span>
+                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-ochre" />Arte y Asana</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Segmented control: Shaleta | Domingos */}
                 <div className="grid grid-cols-2 p-1 rounded-2xl bg-travertine border border-sand">
@@ -762,6 +930,9 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                           </div>
                           <div className="p-4 space-y-2.5">
                             <h3 className="font-serif text-[21px] leading-snug text-ink-obsidian">{evt.title}</h3>
+                            <p className="text-[11px] font-semibold text-terracotta tabular-nums">
+                              {formatHumanDateRange(evt.startDate, evt.endDate, lang)} · {evt.startTime}–{evt.endTime}
+                            </p>
                             <p className="text-[12px] text-ink-earth flex items-center gap-1.5">
                               <MapPin className="w-3.5 h-3.5 text-terracotta shrink-0" />
                               <span>{showExactLoc ? evt.location.exactName : evt.location.publicArea}</span>
@@ -1589,15 +1760,66 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
       </BottomSheet>
 
       {/* Notifications Sheet */}
-      <BottomSheet open={notifOpen} onClose={() => setNotifOpen(false)} title="Avisos">
-        <div className="space-y-2.5">
-          {myNotifs.map((n) => (
-            <div key={n.id} className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-1">
-              <p className="text-[12px] font-semibold text-ink-obsidian">{n.title}</p>
-              <p className="text-[12px] text-ink-earth leading-snug">{n.body}</p>
-              <p className="text-[10px] text-ink-stone">{n.senderName}</p>
+      <BottomSheet
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        title="Avisos"
+        subtitle={`${myNotifs.length} mensajes · ${unreadCount} sin leer`}
+      >
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              {([
+                ['ALL', 'Todos'],
+                ['CLASSES', 'Clases'],
+                ['PAYMENTS', 'Pagos'],
+                ['EVENTS', 'Eventos'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setNotifFilter(key)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                    notifFilter === key
+                      ? 'bg-ink-obsidian text-linen-ivory'
+                      : 'bg-travertine border border-sand text-ink-earth'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          ))}
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllNotificationsRead}
+                className="text-[11px] font-semibold text-terracotta shrink-0 underline"
+              >
+                Marcar leídos
+              </button>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            {myNotifs
+              .filter((n) => {
+                if (notifFilter === 'ALL') return true;
+                if (notifFilter === 'PAYMENTS') return n.kind === 'PAYMENT_REMINDER';
+                if (notifFilter === 'CLASSES') return n.kind === 'GROUP_ANNOUNCEMENT';
+                return n.kind !== 'PAYMENT_REMINDER' && n.kind !== 'GROUP_ANNOUNCEMENT';
+              })
+              .map((n) => (
+                <div key={n.id} className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[12px] font-semibold text-ink-obsidian">{n.title}</p>
+                    <span className="text-[10px] text-ink-stone tabular-nums shrink-0">
+                      {formatHumanDate(n.createdAt.slice(0, 10), lang)}
+                    </span>
+                  </div>
+                  <p className="text-[12px] text-ink-earth leading-snug">{n.body}</p>
+                  <p className="text-[10px] text-ink-stone">{n.senderName}</p>
+                </div>
+              ))}
+          </div>
         </div>
       </BottomSheet>
 

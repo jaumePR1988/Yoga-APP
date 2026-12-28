@@ -15,6 +15,7 @@ import {
 } from '../firebase/firestoreRepo';
 import { createSeedState } from '../data/seedData';
 import { calculateEffectiveMonth, generatePaymentReference } from '../domain/quotaRules';
+import { formatHumanDate, weekdayCodeFromDateKey } from '../domain/dateUtils';
 import type {
   AppNotification,
   AppRole,
@@ -109,6 +110,7 @@ interface AppContextValue {
   toggleSessionCheckIn: (sessionId: string, bookingId: string) => void;
   markAllSessionPresent: (sessionId: string) => void;
   updateSessionPracticeNote: (sessionId: string, practiceNote: string) => void;
+  completeRegularSession: (sessionId: string, practiceNote?: string) => void;
   generateNextMonthSessions: () => void;
   rescheduleRegularSession: (
     sessionId: string,
@@ -130,6 +132,8 @@ interface AppContextValue {
   addStudent: (student: Omit<StudentRecord, 'id' | 'createdAt' | 'bookedSessionIds' | 'extraDropInSessionIds' | 'sessionsUsedByWeekday'>) => void;
   updateStudentAdmin: (studentId: string, patch: Partial<StudentRecord>) => void;
   addDropInToSession: (sessionId: string, name: string, phone: string, injuryNote?: string) => void;
+  sendBatchPaymentReminders: () => number;
+  convertInquiryToStudent: (inquiryId: string) => void;
   upsertRetreatHouse: (house: RetreatHouse) => void;
   deleteRetreatHouse: (houseId: string) => void;
   upsertEvent: (evt: StudioEvent) => void;
@@ -924,8 +928,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setState((prev) => {
         const target = prev.sessions.find((s) => s.id === sessionId);
         if (!target) return prev;
-        const dow = new Date(`${patch.dateKey}T12:00:00`).getDay();
-        const nextDayOfWeek = dow === 4 ? 'THU' : dow === 2 ? 'TUE' : target.dayOfWeek;
+        const nextDayOfWeek = weekdayCodeFromDateKey(patch.dateKey, target.dayOfWeek);
         const updatedSessions = prev.sessions
           .map((s) =>
             s.id === sessionId
@@ -948,8 +951,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               {
                 id: `notif-${Date.now()}`,
                 recipientScope: 'ALL_STUDENTS' as const,
-                title: `Cambio de horario · Sesión ${target.dateKey}`,
-                body: `La clase del ${target.dateKey} pasa al ${patch.dateKey} (${patch.startTime}–${patch.endTime}). ${patch.notes || ''}`.trim(),
+                title: `Cambio de horario · Sesión ${formatHumanDate(target.dateKey)}`,
+                body: `La clase del ${formatHumanDate(target.dateKey)} pasa al ${formatHumanDate(patch.dateKey)} (${patch.startTime}–${patch.endTime}). ${patch.notes || ''}`.trim(),
                 kind: 'GROUP_ANNOUNCEMENT' as const,
                 senderRole: 'ADMIN' as const,
                 senderName: prev.settings.founderName,
@@ -1002,11 +1005,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 id: `notif-${Date.now()}`,
                 recipientScope: 'ALL_STUDENTS' as const,
                 title: isAlreadyCancelled
-                  ? `Sesión reactivada · ${target.dateKey}`
-                  : `Sesión anulada · ${target.dateKey}`,
+                  ? `Sesión reactivada · ${formatHumanDate(target.dateKey)}`
+                  : `Sesión anulada · ${formatHumanDate(target.dateKey)}`,
                 body: isAlreadyCancelled
-                  ? `La clase de Shaleta del ${target.dateKey} (${target.startTime}–${target.endTime}) vuelve a estar activa.`
-                  : `La clase de Shaleta del ${target.dateKey} (${target.startTime}–${target.endTime}) ha sido anulada. ${reason.trim() || 'Disculpad las molestias.'}`,
+                  ? `La clase de Shaleta del ${formatHumanDate(target.dateKey)} (${target.startTime}–${target.endTime}) vuelve a estar activa.`
+                  : `La clase de Shaleta del ${formatHumanDate(target.dateKey)} (${target.startTime}–${target.endTime}) ha sido anulada. ${reason.trim() || 'Disculpad las molestias.'}`,
                 kind: 'GROUP_ANNOUNCEMENT' as const,
                 senderRole: 'ADMIN' as const,
                 senderName: prev.settings.founderName,
@@ -1029,6 +1032,125 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : 'Estado de la sesión actualizado.',
         'warning'
       );
+    },
+    [toast]
+  );
+
+  const completeRegularSession = useCallback(
+    (sessionId: string, practiceNote?: string) => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === sessionId
+            ? {
+                ...s,
+                status: 'COMPLETED' as const,
+                notes: practiceNote?.trim() ? practiceNote.trim() : s.notes,
+              }
+            : s
+        ),
+      }));
+      toast('Sesión finalizada y guardada en el historial.', 'success');
+    },
+    [toast]
+  );
+
+  const sendBatchPaymentReminders = useCallback(() => {
+    let count = 0;
+    setState((prev) => {
+      const pending = prev.students.filter(
+        (s) => s.active && s.plan !== 'DROP_IN' && s.monthlyPaymentStatus !== 'PAID'
+      );
+      count = pending.length;
+      if (count === 0) return prev;
+      const nowIso = new Date().toISOString();
+      const updatedStudents = prev.students.map((s) =>
+        s.active && s.plan !== 'DROP_IN' && s.monthlyPaymentStatus !== 'PAID'
+          ? { ...s, monthlyPaymentStatus: 'REMINDER_SENT' as const }
+          : s
+      );
+      const batchNotif: AppNotification = {
+        id: `notif-batch-${Date.now()}`,
+        recipientScope: 'ALL_STUDENTS',
+        title: 'Recordatorio de cuota mensual · Shaleta',
+        body: `Última semana del mes: recuerda abonar tu cuota del próximo mes por Bizum (${prev.settings.bizumPhone}) o transferencia indicando tu nombre.`,
+        kind: 'PAYMENT_REMINDER',
+        senderRole: 'ADMIN',
+        senderName: prev.settings.founderName,
+        read: false,
+        createdAt: nowIso,
+      };
+      return {
+        ...prev,
+        students: updatedStudents,
+        notifications: [batchNotif, ...prev.notifications],
+      };
+    });
+    if (count > 0) {
+      toast(`Recordatorio enviado en la app a ${count} alumnas pendientes.`, 'success');
+    } else {
+      toast('Todas las alumnas activas están al día de pago.', 'calm');
+    }
+    return count;
+  }, [toast]);
+
+  const convertInquiryToStudent = useCallback(
+    (inquiryId: string) => {
+      setState((prev) => {
+        const inq = prev.inquiries.find((i) => i.id === inquiryId);
+        if (!inq) return prev;
+        const msgLower = `${inq.serviceType} ${inq.message}`.toLowerCase();
+        const is2Days = msgLower.includes('2 días') || msgLower.includes('martes y jueves');
+        const isDropIn = msgLower.includes('suelta');
+        const plan: ShaletaPlan = isDropIn ? 'DROP_IN' : is2Days ? 'PLAN_2_DAYS' : 'PLAN_1_DAY';
+        const assignedDays: Weekday[] =
+          plan === 'PLAN_2_DAYS'
+            ? ['TUE', 'THU']
+            : plan === 'DROP_IN'
+              ? []
+              : msgLower.includes('jueves')
+                ? ['THU']
+                : ['TUE'];
+        const monthlyPriceCents =
+          plan === 'PLAN_2_DAYS'
+            ? prev.settings.pricing.plan2DaysCents
+            : plan === 'PLAN_1_DAY'
+              ? prev.settings.pricing.plan1DayCents
+              : prev.settings.pricing.dropInCents;
+        const now = new Date();
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const newStu: StudentRecord = {
+          id: `stu-${Date.now()}`,
+          fullName: inq.requesterName,
+          email: inq.email || '',
+          phoneE164: inq.phoneE164 || '',
+          role: 'STUDENT',
+          plan,
+          assignedDays,
+          monthlyPriceCents,
+          monthlyPaymentStatus: 'REMINDER_SENT',
+          monthlyPaymentMonth: ym,
+          sessionsUsedByWeekday: { TUE: 0, THU: 0 },
+          bookedSessionIds: [],
+          extraDropInSessionIds: [],
+          pendingChange: null,
+          injuries: '',
+          medicalNotes: '',
+          dietaryIntolerances: [],
+          dietaryNotes: '',
+          adminNotes: `Alta desde solicitud web: ${inq.message}`,
+          active: true,
+          createdAt: now.toISOString(),
+        };
+        return {
+          ...prev,
+          students: [newStu, ...prev.students],
+          inquiries: prev.inquiries.map((i) =>
+            i.id === inquiryId ? { ...i, status: 'CONFIRMED' as const } : i
+          ),
+        };
+      });
+      toast('Solicitud convertida en alumna activa de Shaleta.', 'success');
     },
     [toast]
   );
@@ -2078,6 +2200,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleSessionCheckIn,
       markAllSessionPresent,
       updateSessionPracticeNote,
+      completeRegularSession,
       generateNextMonthSessions,
       rescheduleRegularSession,
       cancelRegularSession,
@@ -2091,6 +2214,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addStudent,
       updateStudentAdmin,
       addDropInToSession,
+      sendBatchPaymentReminders,
+      convertInquiryToStudent,
       upsertRetreatHouse,
       deleteRetreatHouse,
       upsertEvent,
@@ -2136,6 +2261,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleSessionCheckIn,
       markAllSessionPresent,
       updateSessionPracticeNote,
+      completeRegularSession,
       generateNextMonthSessions,
       rescheduleRegularSession,
       cancelRegularSession,
@@ -2149,6 +2275,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addStudent,
       updateStudentAdmin,
       addDropInToSession,
+      sendBatchPaymentReminders,
+      convertInquiryToStudent,
       upsertRetreatHouse,
       deleteRetreatHouse,
       upsertEvent,

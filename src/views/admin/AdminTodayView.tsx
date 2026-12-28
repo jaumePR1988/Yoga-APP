@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   Check,
   CloudRain,
   MessageCircle,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { aggregateFinanceEntries, formatEur } from '../../domain/financeMath';
+import { formatHumanDate } from '../../domain/dateUtils';
 import { buildWhatsAppUrl, daysUntilDate } from '../../domain/quotaRules';
 import { BottomSheet } from '../../components/shell/BottomSheet';
 
@@ -22,6 +25,8 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
     approveOrOverridePlanChange,
     cancelSundayEventAdmin,
     updateStudentAdmin,
+    sendBatchPaymentReminders,
+    convertInquiryToStudent,
     setRole,
   } = useAppState();
 
@@ -153,7 +158,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                 <div>
                   <p className="text-[12px] font-semibold text-ink-obsidian">{evt.title}</p>
                   <p className="text-[11px] text-ink-earth tabular-nums">
-                    {evt.confirmedCount}/{evt.minParticipants} mín. confirmadas · Fecha: {evt.startDate}
+                    {evt.confirmedCount}/{evt.minParticipants} mín. confirmadas · {formatHumanDate(evt.startDate)}
                   </p>
                 </div>
               </div>
@@ -169,11 +174,23 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
         </section>
       )}
 
-      {/* Last-week payment reminders with 1-tap Paid & WhatsApp */}
+      {/* Last-week payment reminders with batch in-app notify + 1-tap Paid & WhatsApp */}
       <section className="space-y-2">
-        <h2 className="font-serif text-[21px] text-ink-obsidian">
-          Recordatorios de pago ({unpaidStudents.length})
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-serif text-[21px] text-ink-obsidian">
+            Recordatorios de pago ({unpaidStudents.length})
+          </h2>
+          {unpaidStudents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => sendBatchPaymentReminders()}
+              className="px-2.5 py-1 rounded-full bg-ochre-soft border border-ochre/35 text-ochre-deep text-[10px] font-semibold inline-flex items-center gap-1 active:scale-95 shrink-0"
+            >
+              <Bell className="w-3 h-3" />
+              <span>Avisar a todas</span>
+            </button>
+          )}
+        </div>
         <div className="space-y-2">
           {unpaidStudents.length === 0 ? (
             <p className="text-[12px] text-ink-stone p-3 rounded-2xl bg-linen-ivory border border-sand">
@@ -223,6 +240,52 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
           )}
         </div>
       </section>
+
+      {/* New waitlist / visitor inquiries with 1-tap Convert to Student */}
+      {state.inquiries.some((i) => i.status === 'NEW') && (
+        <section className="space-y-2">
+          <h2 className="font-serif text-[21px] text-ink-obsidian">
+            Solicitudes nuevas ({state.inquiries.filter((i) => i.status === 'NEW').length})
+          </h2>
+          {state.inquiries
+            .filter((i) => i.status === 'NEW')
+            .slice(0, 4)
+            .map((inq) => (
+              <div key={inq.id} className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-ink-obsidian truncate">{inq.requesterName}</p>
+                    <p className="text-[11px] text-ink-earth line-clamp-2">{inq.message}</p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-terracotta-soft text-terracotta-dark text-[10px] font-semibold shrink-0">
+                    Nueva
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => convertInquiryToStudent(inq.id)}
+                    className="flex-1 py-2 rounded-full bg-eucalyptus text-linen-ivory text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-95"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Dar de alta en Shaleta</span>
+                  </button>
+                  {inq.phoneE164 && (
+                    <a
+                      href={buildWhatsAppUrl(inq.phoneE164, `Hola ${inq.requesterName.split(' ')[0]}! Gracias por tu interés en Shaleta.`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-full bg-travertine border border-sand text-[11px] font-semibold text-ink-obsidian inline-flex items-center gap-1"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-eucalyptus-deep" />
+                      <span>WA</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+        </section>
+      )}
 
       {/* Pending 1-month plan changes */}
       {pendingPlanChanges.length > 0 && (

@@ -1,4 +1,4 @@
-export type AudioPresetId = 'bowls' | 'gallecs' | 'shaleta';
+export type AudioPresetId = 'rain' | 'gallecs' | 'shaleta';
 
 class AmbientYogaAudioEngine {
   private ctx: AudioContext | null = null;
@@ -8,8 +8,8 @@ class AmbientYogaAudioEngine {
   private convolver: ConvolverNode | null = null;
   private activeNodes: AudioNode[] = [];
   private chimeTimer: number | null = null;
-  private currentPreset: AudioPresetId = 'bowls';
-  private volume = 0.28;
+  private currentPreset: AudioPresetId = 'rain';
+  private volume = 0.24;
   private playing = false;
 
   private ensureContext(): AudioContext {
@@ -22,17 +22,17 @@ class AmbientYogaAudioEngine {
 
       this.filter = this.ctx.createBiquadFilter();
       this.filter.type = 'lowpass';
-      this.filter.frequency.value = 1100;
-      this.filter.Q.value = 0.7;
+      this.filter.frequency.value = 950;
+      this.filter.Q.value = 0.5;
 
       // Soft stereo convolution reverb impulse response
       this.convolver = this.ctx.createConvolver();
-      this.convolver.buffer = this.createReverbImpulse(this.ctx, 3.2, 2.4);
+      this.convolver.buffer = this.createReverbImpulse(this.ctx, 2.4, 2.8);
 
       const dryGain = this.ctx.createGain();
-      dryGain.gain.value = 0.58;
+      dryGain.gain.value = 0.7;
       const wetGain = this.ctx.createGain();
-      wetGain.gain.value = 0.42;
+      wetGain.gain.value = 0.3;
 
       this.filter.connect(dryGain);
       this.filter.connect(this.convolver);
@@ -55,6 +55,27 @@ class AmbientYogaAudioEngine {
       }
     }
     return impulse;
+  }
+
+  private createPinkNoiseBuffer(ctx: AudioContext, seconds = 5): AudioBuffer {
+    const bufSize = ctx.sampleRate * seconds;
+    const noiseBuf = ctx.createBuffer(2, bufSize, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const out = noiseBuf.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
+        b6 = white * 0.115926;
+      }
+    }
+    return noiseBuf;
   }
 
   private teardownPresetNodes(): void {
@@ -90,128 +111,108 @@ class AmbientYogaAudioEngine {
     const ctx = this.ctx;
     const groupGain = ctx.createGain();
     groupGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    groupGain.gain.exponentialRampToValueAtTime(0.95, ctx.currentTime + 1.4);
+    groupGain.gain.exponentialRampToValueAtTime(0.9, ctx.currentTime + 1.6);
     groupGain.connect(this.filter);
     this.presetGain = groupGain;
 
-    if (preset === 'bowls') {
-      this.filter.frequency.setTargetAtTime(1150, ctx.currentTime, 0.6);
-      // Warm F-major pentatonic Tibetan singing bowl harmonics
-      const freqs = [174.61, 175.41, 261.63, 349.23, 523.25];
-      const amps = [0.22, 0.14, 0.11, 0.06, 0.03];
-      freqs.forEach((f, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = f;
-        g.gain.value = amps[idx];
-        osc.connect(g);
-        g.connect(groupGain);
-        osc.start();
-        this.activeNodes.push(osc, g);
-      });
+    if (preset === 'rain') {
+      // Gentle warm rain / water murmur + sparse soft felt-piano notes (zero beating, zero LFO wobble)
+      this.filter.frequency.setTargetAtTime(1100, ctx.currentTime, 0.5);
+      const rainNoise = ctx.createBufferSource();
+      rainNoise.buffer = this.createPinkNoiseBuffer(ctx, 6);
+      rainNoise.loop = true;
 
-      // Gentle breathing shimmer LFO
-      const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      lfo.type = 'sine';
-      lfo.frequency.value = 0.085;
-      lfoGain.gain.value = 180;
-      lfo.connect(lfoGain);
-      lfoGain.connect(this.filter.frequency);
-      lfo.start();
-      this.activeNodes.push(lfo, lfoGain);
+      const rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = 'lowpass';
+      rainFilter.frequency.value = 820;
 
-      // Soft periodic singing-bowl chimes
-      const chimeNotes = [349.23, 392.0, 440.0, 523.25, 587.33];
-      const playChime = () => {
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = 0.42;
+
+      rainNoise.connect(rainFilter);
+      rainFilter.connect(rainGain);
+      rainGain.connect(groupGain);
+      rainNoise.start();
+      this.activeNodes.push(rainNoise, rainFilter, rainGain);
+
+      // Sparse, gentle felt-piano / harp notes in warm Fmaj7 pentatonic
+      const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
+      let noteIdx = 0;
+      const playSoftNote = () => {
         if (!this.ctx || !this.presetGain || !this.playing) return;
         const now = this.ctx.currentTime;
-        const freq = chimeNotes[Math.floor(Math.random() * chimeNotes.length)];
+        const freq = notes[noteIdx % notes.length];
+        noteIdx += 1 + Math.floor(Math.random() * 2);
         const osc = this.ctx.createOscillator();
-        const osc2 = this.ctx.createOscillator();
         const env = this.ctx.createGain();
         osc.type = 'sine';
-        osc2.type = 'sine';
         osc.frequency.value = freq;
-        osc2.frequency.value = freq * 2.004;
         env.gain.setValueAtTime(0.0001, now);
-        env.gain.linearRampToValueAtTime(0.09, now + 0.18);
-        env.gain.exponentialRampToValueAtTime(0.0001, now + 6.5);
+        env.gain.linearRampToValueAtTime(0.045, now + 0.35);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 4.8);
         osc.connect(env);
-        osc2.connect(env);
         env.connect(this.presetGain);
         osc.start(now);
-        osc2.start(now);
-        osc.stop(now + 6.7);
-        osc2.stop(now + 6.7);
+        osc.stop(now + 5.0);
       };
-      window.setTimeout(playChime, 800);
-      this.chimeTimer = window.setInterval(playChime, 8500);
+      window.setTimeout(playSoftNote, 1200);
+      this.chimeTimer = window.setInterval(playSoftNote, 6500);
     } else if (preset === 'gallecs') {
-      this.filter.frequency.setTargetAtTime(920, ctx.currentTime, 0.6);
-      // Warm sculpted brown/pink Mediterranean breeze
-      const bufSize = ctx.sampleRate * 4;
-      const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const out = noiseBuf.getChannelData(0);
-      let lastOut = 0;
-      for (let i = 0; i < bufSize; i++) {
-        const white = Math.random() * 2 - 1;
-        out[i] = (lastOut + 0.02 * white) / 1.02;
-        lastOut = out[i];
-        out[i] *= 3.2;
-      }
+      // Soft Mediterranean breeze over grass + very subtle steady chord
+      this.filter.frequency.setTargetAtTime(860, ctx.currentTime, 0.6);
       const noise = ctx.createBufferSource();
-      noise.buffer = noiseBuf;
+      noise.buffer = this.createPinkNoiseBuffer(ctx, 6);
       noise.loop = true;
 
       const breezeFilter = ctx.createBiquadFilter();
       breezeFilter.type = 'bandpass';
-      breezeFilter.frequency.value = 380;
-      breezeFilter.Q.value = 0.9;
+      breezeFilter.frequency.value = 420;
+      breezeFilter.Q.value = 0.7;
 
       const breezeGain = ctx.createGain();
-      breezeGain.gain.value = 0.24;
-
-      const breezeLfo = ctx.createOscillator();
-      const breezeLfoGain = ctx.createGain();
-      breezeLfo.frequency.value = 0.09;
-      breezeLfoGain.gain.value = 180;
-      breezeLfo.connect(breezeLfoGain);
-      breezeLfoGain.connect(breezeFilter.frequency);
+      breezeGain.gain.value = 0.38;
 
       noise.connect(breezeFilter);
       breezeFilter.connect(breezeGain);
       breezeGain.connect(groupGain);
       noise.start();
-      breezeLfo.start();
-      this.activeNodes.push(noise, breezeFilter, breezeGain, breezeLfo, breezeLfoGain);
+      this.activeNodes.push(noise, breezeFilter, breezeGain);
 
-      // Soft Cmaj9 ambient pad
+      // Steady, clean Cmaj9 soft whisper pad (no detune wobble)
       [130.81, 196.0, 246.94, 293.66].forEach((freq) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'triangle';
+        osc.type = 'sine';
         osc.frequency.value = freq;
-        g.gain.value = 0.045;
+        g.gain.value = 0.028;
         osc.connect(g);
         g.connect(groupGain);
         osc.start();
         this.activeNodes.push(osc, g);
       });
     } else {
-      // Silencio de Shaleta — deep C3 + G3 + D4 tanpura fifth drone with 12s breathing filter
-      this.filter.frequency.setTargetAtTime(680, ctx.currentTime, 0.7);
-      const drones = [
-        { f: 130.81, t: 'sine' as OscillatorType, g: 0.24 },
-        { f: 131.15, t: 'sine' as OscillatorType, g: 0.14 },
-        { f: 196.0, t: 'triangle' as OscillatorType, g: 0.07 },
-        { f: 293.66, t: 'sine' as OscillatorType, g: 0.045 },
+      // Calma de Shaleta — pure steady warm pad + soft room air (zero detuning, zero dizzying modulation)
+      this.filter.frequency.setTargetAtTime(620, ctx.currentTime, 0.7);
+      const air = ctx.createBufferSource();
+      air.buffer = this.createPinkNoiseBuffer(ctx, 5);
+      air.loop = true;
+      const airGain = ctx.createGain();
+      airGain.gain.value = 0.16;
+      air.connect(airGain);
+      airGain.connect(groupGain);
+      air.start();
+      this.activeNodes.push(air, airGain);
+
+      const chord = [
+        { f: 146.83, g: 0.055 }, // D3
+        { f: 220.0, g: 0.04 },   // A3
+        { f: 293.66, g: 0.025 }, // D4
+        { f: 329.63, g: 0.018 }, // E4
       ];
-      drones.forEach(({ f, t, g }) => {
+      chord.forEach(({ f, g }) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = t;
+        osc.type = 'sine';
         osc.frequency.value = f;
         gain.gain.value = g;
         osc.connect(gain);
@@ -219,15 +220,6 @@ class AmbientYogaAudioEngine {
         osc.start();
         this.activeNodes.push(osc, gain);
       });
-      const breathe = ctx.createOscillator();
-      const bGain = ctx.createGain();
-      breathe.type = 'sine';
-      breathe.frequency.value = 1 / 12; // 6s inhale / 6s exhale
-      bGain.gain.value = 220;
-      breathe.connect(bGain);
-      bGain.connect(this.filter.frequency);
-      breathe.start();
-      this.activeNodes.push(breathe, bGain);
     }
   }
 

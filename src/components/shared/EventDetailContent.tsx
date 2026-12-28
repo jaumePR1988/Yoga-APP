@@ -16,6 +16,7 @@ import { useAppState } from '../../context/AppStateContext';
 import { formatEur } from '../../domain/financeMath';
 import { buildWhatsAppUrl } from '../../domain/quotaRules';
 import { downloadIcsEvent, shareEventNative } from '../../domain/calendarExport';
+import { formatHumanDateRange } from '../../domain/dateUtils';
 import type { StudioEvent } from '../../types/domain';
 import { BottomSheet } from '../shell/BottomSheet';
 import type { CheckoutPayload } from '../shell/HybridCheckoutSheet';
@@ -33,7 +34,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
   onCheckout,
   isEnrolled = false,
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { state, submitPrivateInquiry, toast } = useAppState();
 
   const [inqType, setInqType] = useState<'PRIVATE_WORKSHOP' | 'PRIVATE_CLASS'>('PRIVATE_WORKSHOP');
@@ -55,7 +56,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
   const handleShare = async () => {
     const res = await shareEventNative({
       title: `${event.title} · Shaleta`,
-      text: `${event.summary} (${event.startDate} · ${event.startTime})`,
+      text: `${event.summary} (${formatHumanDateRange(event.startDate, event.endDate, lang)} · ${event.startTime})`,
     });
     if (res === 'copied') toast('Enlace copiado para compartir.', 'success');
   };
@@ -156,8 +157,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
               <span>Fecha</span>
             </div>
             <p className="text-[12px] font-semibold text-ink-obsidian mt-1 tabular-nums">
-              {event.startDate}
-              {event.endDate !== event.startDate ? ` → ${event.endDate}` : ''}
+              {formatHumanDateRange(event.startDate, event.endDate, lang)}
             </p>
             <p className="text-[11px] text-ink-earth mt-0.5">{event.startTime}–{event.endTime}</p>
           </div>

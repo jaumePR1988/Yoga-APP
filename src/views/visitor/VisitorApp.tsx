@@ -18,6 +18,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { useYogaAudio } from '../../audio/AudioContext';
 import { useAppState } from '../../context/AppStateContext';
 import { formatEur } from '../../domain/financeMath';
+import { formatHumanDateRange } from '../../domain/dateUtils';
 import { buildWhatsAppUrl, getMonthLabel } from '../../domain/quotaRules';
 import { signInWithGoogle } from '../../firebase/auth';
 import type { EventKind, GalleryItem, StudioEvent } from '../../types/domain';
@@ -233,7 +234,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                         Bambú, agua y calma
                       </p>
                       <p className="text-[11px] text-ink-earth mt-0.5">
-                        Toca para elegir cuencos, brisa o silencio
+                        Toca para elegir lluvia suave, brisa o calma
                       </p>
                     </div>
                   </div>
@@ -265,7 +266,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                             </h3>
                           </div>
                           <div className="flex items-center justify-between text-[11px] text-ink-stone tabular-nums">
-                            <span>{evt.startDate}</span>
+                            <span>{formatHumanDateRange(evt.startDate, evt.endDate, lang)}</span>
                             {evt.priceCents > 0 && (
                               <span className="font-semibold text-ink-obsidian">{formatEur(evt.priceCents)}</span>
                             )}
@@ -456,7 +457,9 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                           <h3 className="font-serif text-[22px] leading-snug text-ink-obsidian">{evt.title}</h3>
                           <p className="text-[12px] text-ink-earth line-clamp-2">{evt.summary}</p>
                           <div className="pt-2 flex items-center justify-between text-[11px] text-ink-stone border-t border-sand/60">
-                            <span className="tabular-nums">{evt.startDate} · {evt.startTime}</span>
+                            <span className="tabular-nums">
+                              {formatHumanDateRange(evt.startDate, evt.endDate, lang)} · {evt.startTime}
+                            </span>
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="w-3 h-3 text-terracotta" />
                               <span className="truncate max-w-[130px]">{evt.location.publicArea}</span>
@@ -610,6 +613,52 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                         {open && (
                           <div className="px-4 pb-3.5 text-[12px] text-ink-earth leading-relaxed border-t border-sand/50 pt-2">
                             {pick(sec.body)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </section>
+
+                {/* Preguntas frecuentes (FAQ) */}
+                <section className="space-y-2">
+                  <h2 className="font-serif text-[22px] text-ink-obsidian">Preguntas frecuentes</h2>
+                  {[
+                    {
+                      id: 'faq-1',
+                      q: '¿Necesito experiencia previa para venir a Shaleta?',
+                      a: 'No hace falta experiencia ni flexibilidad previa. Adaptamos cada postura con bloques, mantas y variantes suaves según tu cuerpo o si tienes alguna molestia.',
+                    },
+                    {
+                      id: 'faq-2',
+                      q: '¿Qué tengo que traer a clase o a Gallecs?',
+                      a: 'En sala tenemos esterillas de corcho, bloques y mantas. Para Domingos en Gallecs trae tu propia esterilla, agua y una capa ligera por la brisa.',
+                    },
+                    {
+                      id: 'faq-3',
+                      q: '¿Qué pasa si llueve en un Domingo en Gallecs?',
+                      a: 'Si la previsión impide practicar al aire libre, Laura avisa con antelación y puedes elegir reembolso íntegro o bono para el próximo domingo.',
+                    },
+                    {
+                      id: 'faq-4',
+                      q: 'Si reservo un Domingo y no puedo ir, ¿pierdo la plaza?',
+                      a: 'Los domingos no admiten cancelación, pero puedes solicitar ceder tu plaza a una amiga desde la app para que Laura la confirme sin coste.',
+                    },
+                  ].map((item) => {
+                    const open = openNormId === item.id;
+                    return (
+                      <div key={item.id} className="rounded-2xl bg-linen-ivory border border-sand overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setOpenNormId(open ? '' : item.id)}
+                          className="w-full px-4 py-3 text-left flex items-center justify-between gap-2 text-[12.5px] font-semibold text-ink-obsidian"
+                        >
+                          <span>{item.q}</span>
+                          <span className="text-ink-stone">{open ? '−' : '+'}</span>
+                        </button>
+                        {open && (
+                          <div className="px-4 pb-3.5 text-[12px] text-ink-earth leading-relaxed border-t border-sand/50 pt-2">
+                            {item.a}
                           </div>
                         )}
                       </div>
