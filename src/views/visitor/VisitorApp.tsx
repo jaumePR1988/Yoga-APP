@@ -11,9 +11,11 @@ import {
   MessageCircle,
   Sparkles,
   UserCircle2,
+  Waves,
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
+import { useYogaAudio } from '../../audio/AudioContext';
 import { useAppState } from '../../context/AppStateContext';
 import { formatEur } from '../../domain/financeMath';
 import { buildWhatsAppUrl } from '../../domain/quotaRules';
@@ -32,6 +34,7 @@ interface VisitorAppProps {
 
 export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess }) => {
   const { t, lang, setLang, pick } = useI18n();
+  const { playing, setSheetOpen } = useYogaAudio();
   const { state, setRole, toast } = useAppState();
   const [activeTab, setActiveTab] = useState<'home' | 'agenda' | 'gallery' | 'studio'>('home');
   const [agendaFilter, setAgendaFilter] = useState<'ALL' | EventKind>('ALL');
@@ -197,6 +200,34 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                     ))}
                   </div>
                 </section>
+
+                {/* Zen water & stone pause card (visible natively on mobile) */}
+                <button
+                  type="button"
+                  onClick={() => setSheetOpen(true)}
+                  className="relative w-full text-left rounded-3xl overflow-hidden border border-sand shadow-card aspect-[16/6.5] active:scale-[0.98] transition-transform"
+                >
+                  <img
+                    src="/images/bg-zen-water.jpg"
+                    alt="Ambiente sonoro Shaleta"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-linen-ivory/90 via-linen-ivory/70 to-transparent" />
+                  <div className="relative z-10 h-full px-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-[0.18em] text-eucalyptus-deep font-semibold flex items-center gap-1.5">
+                        <Waves className="w-3.5 h-3.5" strokeWidth={1.7} />
+                        <span>{playing ? 'Sonando ahora' : 'Ambiente sonoro'}</span>
+                      </p>
+                      <p className="font-serif text-[21px] leading-tight text-ink-obsidian mt-0.5">
+                        Bambú, agua y calma
+                      </p>
+                      <p className="text-[11px] text-ink-earth mt-0.5">
+                        Toca para elegir cuencos, brisa o silencio
+                      </p>
+                    </div>
+                  </div>
+                </button>
 
                 {/* Upcoming Highlights */}
                 <section className="space-y-2.5">

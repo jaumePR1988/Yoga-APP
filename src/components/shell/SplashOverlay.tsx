@@ -128,6 +128,11 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
       exit={{ opacity: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } }}
       className="absolute inset-0 z-[70] bg-linen-logo flex flex-col overflow-hidden select-none"
     >
+      {/* Subtle sun-dappled bamboo framing visible inside the real mobile screen, pure #E9E7DA center */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 opacity-[0.36] zen-edge-frame"
+      />
       <AnimatePresence mode="wait">
         {phase === 'preloader' ? (
           <motion.button
@@ -137,7 +142,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, scale: 1.03, transition: { duration: 0.4 } }}
-            className="flex-1 w-full flex flex-col items-center justify-center px-8 text-center cursor-pointer"
+            className="relative z-10 flex-1 w-full flex flex-col items-center justify-center px-8 text-center cursor-pointer"
           >
             <div className="relative flex items-center justify-center">
               <motion.div
@@ -184,7 +189,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className="flex-1 flex flex-col min-h-0 bg-linen-logo safe-top safe-bottom"
+            className="relative z-10 flex-1 flex flex-col min-h-0 bg-transparent safe-top safe-bottom"
           >
             {/* Top discreet audio + language controls */}
             <div className="shrink-0 flex items-center justify-between px-5 pt-4 pb-1">

@@ -101,11 +101,19 @@ export const IPhoneShell: React.FC<IPhoneShellProps> = ({ children }) => {
             </div>
           )}
 
-          {/* Ultra-discreet organic bamboo & travertine ambient layer */}
+          {/* Discreet organic bamboo & travertine ambient layer visible inside mobile screen */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 opacity-[0.09] bg-cover bg-center"
+            className="pointer-events-none absolute inset-0 z-0 opacity-[0.22] bg-cover bg-center"
             style={{ backgroundImage: "url('/images/bg-zen-bamboo.jpg')" }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(246,244,236,0.52) 0%, rgba(246,244,236,0.22) 45%, rgba(246,244,236,0.58) 100%)',
+            }}
           />
 
           {/* Main App Viewport */}
