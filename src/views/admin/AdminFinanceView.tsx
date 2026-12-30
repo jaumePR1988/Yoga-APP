@@ -493,7 +493,7 @@ export const AdminFinanceView: React.FC = () => {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="font-serif text-[20px] text-ink-obsidian">
-              Calendario anual y festivos
+              Calendario {calYear} y festivos
             </h3>
             <p className="text-[10px] text-ink-stone">
               Toca un Martes o Jueves para marcar festivo y recalcular sala ({formatEur(state.settings.hourlyRoomCostCents)}/h)
