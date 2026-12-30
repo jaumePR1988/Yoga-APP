@@ -75,7 +75,7 @@ export function createSeedState(): ShaletaState {
       capacity: 14,
     },
     whatsappContactE164: '+34661722696',
-    bizumPhone: '600 123 456',
+    bizumPhone: '661 722 696',
     bankIban: 'ES91 2100 0418 4502 0005 1332',
     bankHolder: 'Laura Griera · Shaleta',
     studioLocation: {
