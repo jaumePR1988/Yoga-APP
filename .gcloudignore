@@ -19,3 +19,7 @@ coverage/
 /postcss.config.js
 /firebase-blueprint.json
 /firestore.rules
+/tests/
+/test-results/
+/playwright-report/
+/playwright.config.ts
