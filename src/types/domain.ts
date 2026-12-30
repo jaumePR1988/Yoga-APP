@@ -1,6 +1,6 @@
 export type Language = 'es' | 'ca';
 
-export type AppRole = 'VISITOR' | 'STUDENT' | 'COACH' | 'ADMIN';
+export type AppRole = 'VISITOR' | 'STUDENT' | 'COACH' | 'COFOUNDER' | 'ADMIN';
 
 export type Weekday = 'TUE' | 'THU';
 
@@ -24,14 +24,7 @@ export type EventStatus =
 
 export type PaymentTrack = 'MANUAL_ASSISTED' | 'GATEWAY';
 
-export type PaymentMethod =
-  | 'BIZUM_P2P'
-  | 'BANK_TRANSFER'
-  | 'BIZUM_ECOMMERCE'
-  | 'CARD'
-  | 'APPLE_PAY'
-  | 'GOOGLE_PAY'
-  | 'CASH';
+export type PaymentMethod = 'BIZUM_P2P' | 'CASH' | 'BANK_TRANSFER';
 
 export type PaymentStatus =
   | 'UPCOMING'
@@ -87,6 +80,13 @@ export interface StudioSettings {
   studioLocation: StudioLocation;
   closures: string[];
   defaultRetreatMinProfitCents: number;
+  hourlyRoomCostCents: number; // default 2400 (24 €/h)
+  minHourlyProfitCents: number; // default 4000 (40 €/h)
+  materialPdfUrl: string; // e.g. /docs/material-shaleta-2026-2027.pdf
+  materialImageUrl: string; // e.g. /docs/material-shaleta-2026-2027.png
+  calendarYear: number;
+  cofounderEmail?: string;
+  lastAutoReminderMonth?: string; // YYYY-MM
   normativaSections: NormativaSection[];
   updatedAt: string;
 }
@@ -108,9 +108,12 @@ export interface StudentRecord {
   fullName: string;
   email: string;
   phoneE164: string;
-  role: 'STUDENT' | 'COACH' | 'ADMIN';
+  role: 'STUDENT' | 'COACH' | 'COFOUNDER' | 'ADMIN';
   plan: ShaletaPlan;
   assignedDays: Weekday[];
+  isAlternate?: boolean; // Laura-only: flexible 1-day Tue or Thu flag (max 4/month)
+  requestedPlan?: ShaletaPlan;
+  requestedDays?: Weekday[];
   monthlyPriceCents: number;
   monthlyPaymentStatus: PaymentStatus;
   monthlyPaymentMonth: string; // YYYY-MM
@@ -166,6 +169,8 @@ export interface RegularSession {
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED_HOLIDAY' | 'CANCELLED_STUDIO';
   notes: string;
   practiceNote?: string;
+  extraMaterial?: string[];
+  durationHours?: number; // default 1
   bookings: SessionBooking[];
 }
 
@@ -261,11 +266,13 @@ export interface EventParticipantOp {
   fullName: string;
   phoneE164: string;
   rosterStatus:
+    | 'INTERESTED'
     | 'CONFIRMED'
     | 'PENDING_VERIFICATION'
     | 'ABSENCE_NO_REFUND'
     | 'TRANSFERRED_OUT'
     | 'CANCELLED';
+  refundPending?: boolean;
   hasInjuryAlert: boolean;
   injurySafetyNote: string;
   dietaryIntolerances: string[];
@@ -327,6 +334,9 @@ export interface StudioEvent {
   gatewayFeeFixedCents: number; // e.g. 25
   collaboratorMode: 'NONE' | 'FIXED' | 'PERCENT';
   collaboratorValue: number; // cents if FIXED, 0..100 if PERCENT
+  cofounderAccessEnabled?: boolean;
+  cofounderEmail?: string;
+  cofounderName?: string;
   organizersCount: number;
   houseId?: string;
   houseSnapshot?: RetreatHouse | null;
@@ -396,6 +406,7 @@ export interface FinanceEntry {
   accountingYear: number;
   amountCents: number;
   paymentStatus: 'PAID' | 'PENDING';
+  paymentMethod?: PaymentMethod;
   isRecurring?: boolean;
   description: string;
   sourceId?: string;

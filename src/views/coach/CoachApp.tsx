@@ -11,8 +11,8 @@ import {
   FileText,
   LogOut,
   MapPin,
+  Package,
   Send,
-  Timer,
   Users,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
@@ -32,7 +32,7 @@ interface CoachAppProps {
 /**
  * External Guest Coach perspective.
  * STRICT PRIVACY FIREWALL: Zero access to or rendering of finances, prices,
- * tariffs, payment status, or house/room costs.
+ * tariffs, payment status, phone numbers, or house/room costs.
  */
 export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
   const { t, lang, setLang } = useI18n();
@@ -58,9 +58,16 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
   const [practiceDraft, setPracticeDraft] = useState('');
-  const [timerSec, setTimerSec] = useState(600); // 10 min Savasana default
-  const [timerRunning, setTimerRunning] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+
+  const coachDisplayName = useMemo(() => {
+    const matched = state.students.find(
+      (s) => s.id === activeCoachId || s.uid === activeCoachId
+    );
+    if (matched) return matched.fullName;
+    if (activeCoachId === 'coach-ina') return 'Ina Morales';
+    return 'Profesora invitada';
+  }, [state.students, activeCoachId]);
 
   const playSoftTone = () => {
     try {
@@ -85,21 +92,6 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
       toast('Tono suave activado.', 'calm');
     }
   };
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = window.setInterval(() => {
-      setTimerSec((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          playSoftTone();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [timerRunning]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -196,7 +188,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
       body: noticeBody.trim(),
       kind: 'GROUP_ANNOUNCEMENT',
       senderRole: 'COACH',
-      senderName: 'Ina Morales',
+      senderName: coachDisplayName,
     });
     setNoticeTitle('');
     setNoticeBody('');
@@ -212,7 +204,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
       <header className="shrink-0 ios-glass border-b border-sand/60 px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 safe-top z-20">
         <div>
           <p className="text-[10px] uppercase tracking-[0.16em] text-ink-stone">Profesora invitada</p>
-          <p className="font-serif text-[21px] leading-tight text-ink-obsidian">Ina Morales</p>
+          <p className="font-serif text-[21px] leading-tight text-ink-obsidian">{coachDisplayName}</p>
         </div>
         <div className="flex items-center gap-1.5">
           <AudioPillButton />
@@ -246,70 +238,90 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                 {/* Assigned regular sessions */}
                 <section className="space-y-2.5">
                   <h2 className="font-serif text-[22px] text-ink-obsidian">Sesiones asignadas</h2>
-                  {assignedSessions.map((sess) => {
-                    const injuryCount = sess.bookings.filter((b) => b.hasInjuryAlert).length;
-                    return (
-                      <button
-                        key={sess.id}
-                        type="button"
-                        onClick={() => setSelectedSession(sess)}
-                        className="w-full text-left p-4 rounded-2xl bg-linen-ivory border border-sand shadow-card space-y-2 active:scale-[0.98]"
-                      >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <p className="text-[10px] uppercase tracking-wider font-semibold text-terracotta">
-                              {sess.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {sess.startTime}–{sess.endTime}
-                            </p>
-                            <h3 className="text-[15px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
-                              {sess.dateKey}
-                            </h3>
-                            <p className="text-[11px] text-ink-stone">{sess.notes}</p>
+                  {assignedSessions.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-linen-ivory border border-sand text-[12px] text-ink-stone">
+                      No tienes sesiones regulares asignadas actualmente.
+                    </div>
+                  ) : (
+                    assignedSessions.map((sess) => {
+                      const injuryCount = sess.bookings.filter((b) => b.hasInjuryAlert).length;
+                      return (
+                        <button
+                          key={sess.id}
+                          type="button"
+                          onClick={() => setSelectedSession(sess)}
+                          className="w-full text-left p-4 rounded-2xl bg-linen-ivory border border-sand shadow-card space-y-2 active:scale-[0.98]"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <p className="text-[10px] uppercase tracking-wider font-semibold text-terracotta">
+                                {sess.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {sess.startTime}–{sess.endTime}
+                              </p>
+                              <h3 className="text-[15px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
+                                {sess.dateKey}
+                              </h3>
+                              <p className="text-[11px] text-ink-stone">{sess.notes}</p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full bg-travertine border border-sand text-[11px] font-semibold tabular-nums">
+                              {sess.occupiedCount}/{sess.capacity}
+                            </span>
                           </div>
-                          <span className="px-2.5 py-1 rounded-full bg-travertine border border-sand text-[11px] font-semibold tabular-nums">
-                            {sess.occupiedCount}/{sess.capacity}
-                          </span>
-                        </div>
-                        {injuryCount > 0 && (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ochre-soft text-ochre-deep text-[11px] font-medium">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>{injuryCount} avisos de lesión</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {injuryCount > 0 && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ochre-soft text-ochre-deep text-[11px] font-medium">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <span>{injuryCount} avisos de lesión</span>
+                              </span>
+                            )}
+                            {sess.extraMaterial && sess.extraMaterial.length > 0 && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-terracotta-soft text-terracotta-dark text-[11px] font-medium">
+                                <Package className="w-3.5 h-3.5" />
+                                <span>Material extra: {sess.extraMaterial.join(', ')}</span>
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                        </button>
+                      );
+                    })
+                  )}
                 </section>
 
                 {/* Assigned events */}
                 <section className="space-y-2.5">
                   <h2 className="font-serif text-[22px] text-ink-obsidian">Eventos donde colaboras</h2>
-                  {assignedEvents.map((evt) => {
-                    const dietCount = evt.participants.filter((p) => p.dietaryIntolerances.length > 0).length;
-                    return (
-                      <button
-                        key={evt.id}
-                        type="button"
-                        onClick={() => setSelectedEvent(evt)}
-                        className="w-full text-left flex gap-3 p-3 rounded-2xl bg-linen-ivory border border-sand shadow-card active:scale-[0.98]"
-                      >
-                        <img
-                          src={evt.coverImageUrl}
-                          alt={evt.title}
-                          className="w-16 h-16 rounded-xl object-cover shrink-0"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <span className="text-[10px] uppercase tracking-wider font-semibold text-terracotta">
-                            {t.services[evt.kind]}
-                          </span>
-                          <h3 className="text-[13px] font-semibold text-ink-obsidian truncate">{evt.title}</h3>
-                          <p className="text-[11px] text-ink-stone tabular-nums">
-                            {evt.startDate} · {evt.participants.length} asistentes
-                            {dietCount > 0 ? ` · ${dietCount} intolerancias` : ''}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  {assignedEvents.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-linen-ivory border border-sand text-[12px] text-ink-stone">
+                      No tienes eventos asignados actualmente.
+                    </div>
+                  ) : (
+                    assignedEvents.map((evt) => {
+                      const dietCount = evt.participants.filter((p) => p.dietaryIntolerances.length > 0).length;
+                      return (
+                        <button
+                          key={evt.id}
+                          type="button"
+                          onClick={() => setSelectedEvent(evt)}
+                          className="w-full text-left flex gap-3 p-3 rounded-2xl bg-linen-ivory border border-sand shadow-card active:scale-[0.98]"
+                        >
+                          <img
+                            src={evt.coverImageUrl}
+                            alt={evt.title}
+                            className="w-16 h-16 rounded-xl object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <span className="text-[10px] uppercase tracking-wider font-semibold text-terracotta">
+                              {t.services[evt.kind]}
+                            </span>
+                            <h3 className="text-[13px] font-semibold text-ink-obsidian truncate">{evt.title}</h3>
+                            <p className="text-[11px] text-ink-stone tabular-nums">
+                              {evt.startDate} · {evt.participants.length} asistentes
+                              {dietCount > 0 ? ` · ${dietCount} intolerancias` : ''}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
                 </section>
               </>
             )}
@@ -489,21 +501,16 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
       {/* Session Roster Sheet */}
       <BottomSheet
         open={Boolean(liveSession)}
-        onClose={() => {
-          setTimerRunning(false);
-          setSelectedSession(null);
-        }}
+        onClose={() => setSelectedSession(null)}
         title={`Pasar lista · ${liveSession ? formatHumanDate(liveSession.dateKey, lang) : ''}`}
         subtitle={`${liveSession?.occupiedCount ?? 0} / ${liveSession?.capacity ?? 14} asistentes`}
       >
         {liveSession && (() => {
           const injuryList = liveSession.bookings.filter((b) => b.hasInjuryAlert);
-          const recentSequences = state.sessions
+          const recentSequences = assignedSessions
             .filter((s) => s.id !== liveSession.id && (s.practiceNote || s.notes))
             .slice(-3)
             .reverse();
-          const mins = Math.floor(timerSec / 60);
-          const secs = timerSec % 60;
           return (
             <div className="space-y-3.5">
               {/* Quick toolbar: Mark all present + Soft tone */}
@@ -526,50 +533,16 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                 </button>
               </div>
 
-              {/* Calm practice / Savasana timer */}
-              <div className="p-3 rounded-2xl bg-linen-ivory border border-sand flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Timer className="w-4 h-4 text-eucalyptus-deep shrink-0" />
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wider text-ink-stone font-semibold">
-                      Temporizador en sala
-                    </p>
-                    <p className="font-serif text-[20px] leading-none text-ink-obsidian tabular-nums mt-0.5">
-                      {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
-                    </p>
-                  </div>
+              {/* Extra material badge */}
+              {liveSession.extraMaterial && liveSession.extraMaterial.length > 0 && (
+                <div className="p-3 rounded-2xl bg-terracotta-soft/75 border border-terracotta/30 flex items-start gap-2">
+                  <Package className="w-4 h-4 text-terracotta-dark shrink-0 mt-0.5" />
+                  <p className="text-[12px] text-ink-obsidian">
+                    <strong>Material extra para esta clase:</strong>{' '}
+                    {liveSession.extraMaterial.join(', ')}
+                  </p>
                 </div>
-                <div className="flex items-center gap-1">
-                  {([
-                    [3600, '60m'],
-                    [600, '10m'],
-                    [300, '5m'],
-                  ] as const).map(([secVal, lbl]) => (
-                    <button
-                      key={lbl}
-                      type="button"
-                      onClick={() => {
-                        setTimerRunning(false);
-                        setTimerSec(secVal);
-                      }}
-                      className="px-2 py-1 rounded-full bg-travertine border border-sand text-[10px] font-semibold text-ink-earth"
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setTimerRunning((r) => !r)}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold ${
-                      timerRunning
-                        ? 'bg-clay-soft text-clay'
-                        : 'bg-eucalyptus text-linen-ivory'
-                    }`}
-                  >
-                    {timerRunning ? 'Pausar' : 'Iniciar'}
-                  </button>
-                </div>
-              </div>
+              )}
 
               {/* Before-class safety checklist (injuries only) */}
               {injuryList.length > 0 && (
@@ -627,7 +600,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
               {recentSequences.length > 0 && (
                 <div className="p-3 rounded-2xl bg-linen-ivory border border-sand space-y-1.5">
                   <p className="text-[10px] uppercase tracking-wider font-semibold text-ink-stone">
-                    Últimas secuencias del estudio
+                    Tus últimas secuencias
                   </p>
                   {recentSequences.map((rs) => (
                     <p key={rs.id} className="text-[11px] text-ink-earth">

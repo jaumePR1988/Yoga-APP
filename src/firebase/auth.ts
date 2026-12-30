@@ -1,10 +1,14 @@
 import {
   EmailAuthProvider,
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
   updatePassword,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { auth } from './client';
@@ -72,6 +76,130 @@ export async function signInWithGoogle(): Promise<SignInResult> {
     }
     return {
       errorMessage: err instanceof Error ? err.message : 'Error al iniciar sesión con Google.',
+    };
+  }
+}
+
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<SignInResult> {
+  const cleanEmail = email.trim();
+  const cleanName = displayName.trim();
+  if (!cleanEmail) {
+    return { errorMessage: 'Introduce un correo electrónico válido.' };
+  }
+  if (password.length < 6) {
+    return { errorMessage: 'La contraseña debe tener al menos 6 caracteres.' };
+  }
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    if (cleanName) {
+      try {
+        await updateProfile(cred.user, { displayName: cleanName });
+      } catch {
+        // Non-fatal: display name is also stored in Firestore users/usersPrivate
+      }
+    }
+    return { user: cred.user };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/email-already-in-use') {
+      return { errorMessage: 'Ya existe una cuenta registrada con este correo electrónico.' };
+    }
+    if (code === 'auth/invalid-email') {
+      return { errorMessage: 'El formato del correo electrónico no es válido.' };
+    }
+    if (code === 'auth/weak-password') {
+      return { errorMessage: 'La contraseña es demasiado débil (mínimo 6 caracteres).' };
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return { errorMessage: 'El registro con correo y contraseña no está habilitado todavía.' };
+    }
+    if (code === 'auth/network-request-failed') {
+      return { errorMessage: 'No hay conexión a internet. Revisa tu red e inténtalo de nuevo.' };
+    }
+    if (code === 'auth/too-many-requests') {
+      return { errorMessage: 'Demasiados intentos seguidos. Espera un momento antes de volver a intentarlo.' };
+    }
+    return {
+      errorMessage: err instanceof Error ? err.message : 'No se pudo crear la cuenta.',
+    };
+  }
+}
+
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<SignInResult> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !password) {
+    return { errorMessage: 'Introduce tu correo electrónico y tu contraseña.' };
+  }
+  try {
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+    return { user: cred.user };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found'
+    ) {
+      return { errorMessage: 'El correo o la contraseña no son correctos.' };
+    }
+    if (code === 'auth/invalid-email') {
+      return { errorMessage: 'El formato del correo electrónico no es válido.' };
+    }
+    if (code === 'auth/user-disabled') {
+      return { errorMessage: 'Esta cuenta ha sido desactivada. Contacta con Laura en Shaleta.' };
+    }
+    if (code === 'auth/too-many-requests') {
+      return { errorMessage: 'Demasiados intentos fallidos. Espera unos minutos o restablece tu contraseña.' };
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return { errorMessage: 'El acceso con correo y contraseña no está habilitado todavía.' };
+    }
+    if (code === 'auth/network-request-failed') {
+      return { errorMessage: 'No hay conexión a internet. Revisa tu red e inténtalo de nuevo.' };
+    }
+    return {
+      errorMessage: err instanceof Error ? err.message : 'Error al iniciar sesión.',
+    };
+  }
+}
+
+export async function resetUserPassword(
+  email: string
+): Promise<{ ok: boolean; message: string }> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail) {
+    return { ok: false, message: 'Introduce tu correo electrónico para restablecer la contraseña.' };
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+    return {
+      ok: true,
+      message: 'Te hemos enviado un enlace para restablecer tu contraseña. Revisa tu bandeja de entrada y spam.',
+    };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/invalid-email') {
+      return { ok: false, message: 'El formato del correo electrónico no es válido.' };
+    }
+    if (code === 'auth/user-not-found') {
+      return { ok: false, message: 'No encontramos ninguna cuenta con ese correo electrónico.' };
+    }
+    if (code === 'auth/too-many-requests') {
+      return { ok: false, message: 'Has enviado demasiadas solicitudes. Espera un momento e inténtalo de nuevo.' };
+    }
+    if (code === 'auth/network-request-failed') {
+      return { ok: false, message: 'No hay conexión a internet. Revisa tu red e inténtalo de nuevo.' };
+    }
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'No se pudo enviar el correo de recuperación.',
     };
   }
 }

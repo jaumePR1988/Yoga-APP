@@ -7,10 +7,9 @@ import {
   CalendarPlus,
   Camera,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Compass,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   Home,
@@ -20,7 +19,9 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  Package,
   Receipt,
+  Sparkles,
   User,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
@@ -29,32 +30,40 @@ import { changeUserPassword, signOutUser } from '../../firebase/auth';
 import { formatEur } from '../../domain/financeMath';
 import { downloadIcsEvent } from '../../domain/calendarExport';
 import { formatHumanDate, formatHumanDateRange } from '../../domain/dateUtils';
+import { getStudentMonthCalendarQuota } from '../../domain/annualCalendar';
 import {
   buildWhatsAppUrl,
   calculateEffectiveMonth,
   checkRegularBookingEligibility,
   daysUntilDate,
   filterVisibleRegularSessions,
-  getMonthlyQuotaCap,
   getMonthLabel,
   isLastWeekOfMonth,
 } from '../../domain/quotaRules';
-import type { RegularSession, StudioEvent, Weekday } from '../../types/domain';
+import type { PaymentMethod, RegularSession, StudioEvent, Weekday } from '../../types/domain';
 import { AudioPillButton } from '../../components/shell/AudioPillSheet';
 import { BottomTabBar } from '../../components/shell/BottomTabBar';
 import { BottomSheet } from '../../components/shell/BottomSheet';
 import type { CheckoutPayload } from '../../components/shell/HybridCheckoutSheet';
 import { PublicEventSheet } from '../../components/shared/EventDetailContent';
 import { GalleryBrowser } from '../../components/shared/GalleryBrowser';
+import { AnnualCalendarGrid } from '../../components/shared/AnnualCalendarGrid';
 
 interface StudentAppProps {
   onCheckout: (payload: CheckoutPayload) => void;
   onOpenAccess: () => void;
+  initialEventId?: string | null;
 }
 
 const INTOLERANCE_OPTIONS = ['Gluten', 'Lactosa', 'Frutos secos', 'Vegetariana', 'Vegana'];
+const ABSENCE_POLICY_TEXT =
+  'Al avisar tu ausencia ayudas a Laura a organizar la sala. Por normativa de Shaleta, las clases no asistidas no se devuelven ni se recuperan.';
 
-export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess }) => {
+export const StudentApp: React.FC<StudentAppProps> = ({
+  onCheckout,
+  onOpenAccess,
+  initialEventId = null,
+}) => {
   const { t, lang, setLang, pick } = useI18n();
   const {
     state,
@@ -64,6 +73,8 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     bookRegularSession,
     notifySessionAbsence,
     requestPlanChange,
+    requestUpgradeToShaleta,
+    toggleSundayInterest,
     updateStudentHealth,
     updateStudentAvatar,
     updateStudentProfile,
@@ -74,13 +85,16 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     toast,
   } = useAppState();
 
+  const isShaletaMember =
+    activeStudent.plan === 'PLAN_1_DAY' || activeStudent.plan === 'PLAN_2_DAYS';
+
   const [activeTab, setActiveTab] = useState<'home' | 'classes' | 'experiences' | 'gallery' | 'profile'>('home');
   const [classesSegment, setClassesSegment] = useState<'shaleta' | 'sundays'>('shaleta');
   const [classesView, setClassesView] = useState<'list' | 'calendar'>('list');
-  const [calMonth, setCalMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [calendarYear, setCalendarYear] = useState<number>(
+    () => state.settings.calendarYear || new Date().getFullYear()
+  );
+  const [materialZoomOpen, setMaterialZoomOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'ALL' | 'CLASSES' | 'PAYMENTS' | 'EVENTS'>('ALL');
   const [normOpen, setNormOpen] = useState(false);
@@ -98,6 +112,12 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
   const [friendDiet, setFriendDiet] = useState('');
   const mainRef = useRef<HTMLElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const handledEventRef = useRef<string | null>(null);
+
+  // Upgrade to Shaleta sheet state (for Events-only students)
+  const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
+  const [upgradeChoice, setUpgradeChoice] = useState<'TUE' | 'THU' | 'BOTH'>('BOTH');
+  const [upgradeMethod, setUpgradeMethod] = useState<PaymentMethod>('BIZUM_P2P');
 
   // Password change sheet state
   const [pwdSheetOpen, setPwdSheetOpen] = useState(false);
@@ -128,6 +148,21 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [activeTab, classesSegment]);
 
+  // Auto-open PublicEventSheet for Instagram deep links (/?event=<id>)
+  useEffect(() => {
+    if (!initialEventId || handledEventRef.current === initialEventId) return;
+    const match = state.events.find(
+      (e) =>
+        e.id === initialEventId &&
+        e.status !== 'CANCELLED' &&
+        (e.isPublic || e.participants.some((p) => p.userId === activeStudent.id))
+    );
+    if (match) {
+      handledEventRef.current = initialEventId;
+      setSelectedEvent(match);
+    }
+  }, [initialEventId, state.events, activeStudent.id]);
+
   useEffect(() => {
     setInjuriesDraft(activeStudent.injuries);
     setMedDraft(activeStudent.medicalNotes);
@@ -143,7 +178,13 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
     activeStudent.plan,
   ]);
 
+  const currentMonth = useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }, []);
+
   const showLastWeekReminder =
+    isShaletaMember &&
     (isLastWeekOfMonth() || lastWeekPreview) &&
     activeStudent.monthlyPaymentStatus !== 'PAID';
 
@@ -154,10 +195,16 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
   );
   const unreadCount = myNotifs.filter((n) => !n.read).length;
 
-  const quotaCap = getMonthlyQuotaCap(activeStudent.plan);
-  const usedTotal =
-    (activeStudent.sessionsUsedByWeekday.TUE || 0) +
-    (activeStudent.sessionsUsedByWeekday.THU || 0);
+  const monthQuota = useMemo(
+    () =>
+      getStudentMonthCalendarQuota(
+        activeStudent,
+        state.sessions,
+        state.settings.closures,
+        currentMonth
+      ),
+    [activeStudent, state.sessions, state.settings.closures, currentMonth]
+  );
 
   const visibleSessions = useMemo(
     () => filterVisibleRegularSessions(state.sessions),
@@ -166,14 +213,16 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
 
   const nextBookedSession = useMemo(
     () =>
-      visibleSessions.upcoming.find((s) =>
-        s.bookings.some(
-          (b) =>
-            b.studentId === activeStudent.id &&
-            (b.status === 'CONFIRMED' || b.status === 'PENDING_VERIFICATION')
-        )
-      ) ?? null,
-    [visibleSessions.upcoming, activeStudent.id]
+      isShaletaMember
+        ? visibleSessions.upcoming.find((s) =>
+            s.bookings.some(
+              (b) =>
+                b.studentId === activeStudent.id &&
+                (b.status === 'CONFIRMED' || b.status === 'PENDING_VERIFICATION')
+            )
+          ) ?? null
+        : null,
+    [isShaletaMember, visibleSessions.upcoming, activeStudent.id]
   );
 
   const sundayEvents = state.events.filter(
@@ -349,6 +398,42 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
           >
             {activeTab === 'home' && (
               <>
+                {/* Warm upgrade banner for Events-only students */}
+                {!isShaletaMember && (
+                  <div className="p-4 rounded-3xl bg-terracotta-soft/85 border border-terracotta/35 shadow-card space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <Sparkles className="w-5 h-5 text-terracotta-dark shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-serif text-[21px] leading-tight text-ink-obsidian">
+                          ¿Quieres venir a las clases de Martes y Jueves?
+                        </p>
+                        {activeStudent.requestedPlan ? (
+                          <p className="text-[12px] text-terracotta-dark font-semibold mt-1">
+                            Solicitud pendiente de validación por Laura (
+                            {activeStudent.requestedPlan === 'PLAN_2_DAYS'
+                              ? '2 días/sem · Martes y Jueves'
+                              : `1 día/sem · ${activeStudent.requestedDays?.[0] === 'THU' ? 'Jueves' : 'Martes'}`}
+                            ).
+                          </p>
+                        ) : (
+                          <p className="text-[12px] text-ink-earth mt-1 leading-snug">
+                            Únete a los grupos regulares en Espai Shaleta (20:00–21:00 h) y reserva tu esterilla cada semana.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {!activeStudent.requestedPlan && (
+                      <button
+                        type="button"
+                        onClick={() => setUpgradeSheetOpen(true)}
+                        className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold shadow-warm active:scale-[0.98]"
+                      >
+                        Pasar a Alumna Shaleta
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Tu próxima práctica hero card */}
                 {nextBookedSession && (() => {
                   const dLeft = daysUntilDate(nextBookedSession.dateKey);
@@ -367,6 +452,12 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                           <p className="text-[11px] text-ink-stone tabular-nums mt-0.5">
                             {nextBookedSession.dateKey} · {state.settings.studioLocation.exactName}
                           </p>
+                          {nextBookedSession.extraMaterial && nextBookedSession.extraMaterial.length > 0 && (
+                            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-terracotta-soft border border-terracotta/30 text-terracotta-dark text-[11px] font-semibold">
+                              <Package className="w-3.5 h-3.5 shrink-0" />
+                              <span>Material extra: {nextBookedSession.extraMaterial.join(', ')}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="flex gap-2">
@@ -490,53 +581,73 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                   </div>
                 )}
 
-                {/* Mi Tarifa Card */}
-                <div className="p-4 rounded-3xl bg-linen-logo border border-sand shadow-card space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] uppercase tracking-wider text-ink-stone font-semibold">
-                        Tu tarifa activa
+                {/* Mi Tarifa Card (Shaleta members) */}
+                {isShaletaMember ? (
+                  <div className="p-4 rounded-3xl bg-linen-logo border border-sand shadow-card space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-ink-stone font-semibold">
+                          Tu tarifa activa
+                        </span>
+                        <h2 className="font-serif text-[25px] leading-tight text-ink-obsidian">
+                          {activeStudent.plan === 'PLAN_2_DAYS'
+                            ? t.shaleta.plan2
+                            : t.shaleta.plan1}
+                        </h2>
+                        <p className="text-[12px] text-ink-earth mt-0.5">
+                          {activeStudent.assignedDays
+                            .map((d) => (d === 'TUE' ? t.common.tuesday : t.common.thursday))
+                            .join(' y ')}{' '}
+                          · 20:00–21:00 h
+                        </p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-linen-ivory border border-sand text-[12px] font-semibold tabular-nums">
+                        {formatEur(activeStudent.monthlyPriceCents)}
                       </span>
-                      <h2 className="font-serif text-[25px] leading-tight text-ink-obsidian">
-                        {activeStudent.plan === 'PLAN_2_DAYS'
-                          ? t.shaleta.plan2
-                          : activeStudent.plan === 'PLAN_1_DAY'
-                            ? t.shaleta.plan1
-                            : t.shaleta.dropIn}
-                      </h2>
-                      <p className="text-[12px] text-ink-earth mt-0.5">
-                        {activeStudent.assignedDays
-                          .map((d) => (d === 'TUE' ? t.common.tuesday : t.common.thursday))
-                          .join(' y ')}{' '}
-                        · 20:00–21:00 h
+                    </div>
+
+                    {/* Real calendar session quota */}
+                    <div className="pt-2 border-t border-sand/80 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-ink-earth font-medium">
+                          Sesiones en {getMonthLabel(currentMonth, lang)}
+                        </span>
+                        <span className="font-semibold tabular-nums text-ink-obsidian">
+                          {monthQuota.usedCount} / {monthQuota.effectiveAvailable}
+                        </span>
+                      </div>
+                      <div className="flex gap-1.5">
+                        {Array.from({ length: Math.max(4, monthQuota.effectiveAvailable) }).map((_, i) => (
+                          <span
+                            key={i}
+                            className={`h-2 flex-1 rounded-full ${
+                              i < monthQuota.usedCount ? 'bg-terracotta' : 'bg-linen-ivory border border-sand'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <p className="text-[10.5px] text-ink-earth tabular-nums">
+                        {monthQuota.availableInCalendar} clases en calendario este mes ·{' '}
+                        <strong>{monthQuota.remaining} disponibles</strong> en tu tarifa.
+                      </p>
+                      <p className="text-[10px] text-ink-stone">
+                        Por normativa de Shaleta, las clases no asistidas no se devuelven ni se recuperan.
                       </p>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-linen-ivory border border-sand text-[12px] font-semibold tabular-nums">
-                      {formatEur(activeStudent.monthlyPriceCents)}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-3xl bg-linen-logo border border-sand shadow-card space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider text-ink-stone font-semibold">
+                      Tu perfil
                     </span>
+                    <h2 className="font-serif text-[24px] leading-tight text-ink-obsidian">
+                      Alumna de Eventos
+                    </h2>
+                    <p className="text-[12px] text-ink-earth">
+                      Participa en Retiros, Domingos de yoga y talleres de Arte y Asana.
+                    </p>
                   </div>
-
-                  {/* Session quota dots */}
-                  <div className="pt-2 border-t border-sand/80 space-y-2">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-ink-earth font-medium">Sesiones del mes</span>
-                      <span className="font-semibold tabular-nums text-ink-obsidian">
-                        {usedTotal} / {quotaCap}
-                      </span>
-                    </div>
-                    <div className="flex gap-1.5">
-                      {Array.from({ length: Math.max(4, quotaCap) }).map((_, i) => (
-                        <span
-                          key={i}
-                          className={`h-2 flex-1 rounded-full ${
-                            i < usedTotal ? 'bg-terracotta' : 'bg-linen-ivory border border-sand'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-ink-stone">{t.shaleta.noRecovery}</p>
-                  </div>
-                </div>
+                )}
 
                 {/* Mis Experiencias Inscritas */}
                 <section className="space-y-2.5">
@@ -591,438 +702,581 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
               </>
             )}
 
-            {activeTab === 'classes' && (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <h1 className="font-serif text-[28px] text-ink-obsidian">Clases</h1>
-                  <div className="flex items-center gap-1.5">
-                    <div className="inline-flex p-0.5 rounded-full bg-travertine border border-sand">
-                      {([
-                        ['list', 'Lista'],
-                        ['calendar', 'Mes'],
-                      ] as const).map(([v, label]) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => setClassesView(v)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                            classesView === v ? 'bg-ink-obsidian text-linen-ivory' : 'text-ink-stone'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNormOpen(true)}
-                      className="px-3 py-1.5 rounded-full bg-linen-ivory border border-sand text-[11px] font-semibold text-ink-earth"
-                    >
-                      Normativa
-                    </button>
-                  </div>
-                </div>
+            {activeTab === 'classes' && (() => {
+              const renderSundayCards = () => (
+                <div className="space-y-3.5">
+                  {sundayEvents.map((evt) => {
+                    const me = evt.participants.find(
+                      (p) =>
+                        p.userId === activeStudent.id &&
+                        p.rosterStatus !== 'CANCELLED' &&
+                        p.rosterStatus !== 'TRANSFERRED_OUT'
+                    );
+                    const paidCount = evt.participants.filter(
+                      (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'PENDING_VERIFICATION'
+                    ).length;
+                    const interestedCount = evt.participants.filter(
+                      (p) => p.rosterStatus === 'INTERESTED'
+                    ).length;
+                    const pollTotal = paidCount + interestedCount;
+                    const minQ = evt.minParticipants || 7;
+                    const quorumReached = pollTotal >= minQ || evt.status === 'QUORUM_MET';
+                    const quorumPct = Math.min(100, Math.round((pollTotal / minQ) * 100));
+                    const paidPct = Math.min(100, Math.round((paidCount / minQ) * 100));
+                    const showExactLoc =
+                      evt.locationVisibility === 'PUBLIC' ||
+                      (Boolean(me) && me?.rosterStatus !== 'INTERESTED');
+                    const isFull =
+                      evt.maxParticipants !== null && evt.occupiedCount >= evt.maxParticipants;
 
-                {classesView === 'calendar' && (() => {
-                  const [y, m] = calMonth.split('-').map(Number);
-                  const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-                  const daysInMonth = new Date(y, m, 0).getDate();
-                  const cells: (number | null)[] = [
-                    ...Array(firstDow).fill(null),
-                    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-                  ];
-                  const shiftMonth = (delta: number) => {
-                    const nd = new Date(y, m - 1 + delta, 1);
-                    setCalMonth(`${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}`);
-                  };
-                  return (
-                    <div className="p-3.5 rounded-3xl bg-linen-ivory border border-sand shadow-card space-y-3">
-                      <div className="flex items-center justify-between">
-                        <button
-                          type="button"
-                          onClick={() => shiftMonth(-1)}
-                          aria-label="Mes anterior"
-                          className="w-8 h-8 rounded-full bg-travertine border border-sand flex items-center justify-center text-ink-earth"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <p className="font-serif text-[19px] text-ink-obsidian capitalize">
-                          {getMonthLabel(calMonth)}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => shiftMonth(1)}
-                          aria-label="Mes siguiente"
-                          className="w-8 h-8 rounded-full bg-travertine border border-sand flex items-center justify-center text-ink-earth"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-ink-stone">
-                        {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
-                          <span key={d}>{d}</span>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-7 gap-1">
-                        {cells.map((day, idx) => {
-                          if (!day) return <div key={`sc-${idx}`} className="h-10" />;
-                          const dk = `${calMonth}-${String(day).padStart(2, '0')}`;
-                          const sess = state.sessions.find((s) => s.dateKey === dk);
-                          const myB = sess?.bookings.find((b) => b.studentId === activeStudent.id);
-                          const dayEvents = state.events.filter(
-                            (ev) => ev.isPublic && dk >= ev.startDate && dk <= ev.endDate
-                          );
-                          const isBooked =
-                            myB && (myB.status === 'CONFIRMED' || myB.status === 'ATTENDED');
-                          const isAbsent = myB?.status === 'ABSENCE_NOTIFIED';
-                          return (
-                            <button
-                              key={dk}
-                              type="button"
-                              onClick={() => {
-                                if (dayEvents[0]) setSelectedEvent(dayEvents[0]);
-                                else if (sess) {
-                                  setClassesSegment('shaleta');
-                                  setClassesView('list');
-                                }
-                              }}
-                              className={`h-10 rounded-xl flex flex-col items-center justify-center text-[11px] tabular-nums transition-all ${
-                                isBooked
-                                  ? 'bg-eucalyptus-soft border border-eucalyptus/45 text-eucalyptus-deep font-semibold'
-                                  : isAbsent
-                                    ? 'bg-clay-soft border border-clay/35 text-clay'
-                                    : dayEvents.length > 0
-                                      ? 'bg-terracotta-soft/75 border border-terracotta/35 text-ink-obsidian font-semibold'
-                                      : sess
-                                        ? 'bg-travertine/70 text-ink-earth'
-                                        : 'text-ink-stone/80'
-                              }`}
-                            >
-                              <span>{day}</span>
-                              {(sess || dayEvents.length > 0) && (
-                                <span className="flex gap-0.5 mt-0.5">
-                                  {sess && (
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full ${
-                                        isBooked ? 'bg-eucalyptus' : isAbsent ? 'bg-clay' : 'bg-ink-stone/50'
-                                      }`}
-                                    />
-                                  )}
-                                  {dayEvents.slice(0, 2).map((ev) => (
-                                    <span
-                                      key={ev.id}
-                                      className={`w-1.5 h-1.5 rounded-full ${
-                                        ev.kind === 'RETREAT'
-                                          ? 'bg-terracotta'
-                                          : ev.kind === 'ARTE_Y_ASANA'
-                                            ? 'bg-ochre'
-                                            : 'bg-eucalyptus-deep'
-                                      }`}
-                                    />
-                                  ))}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex flex-wrap gap-2.5 pt-1 border-t border-sand/60 text-[10px] text-ink-stone">
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-eucalyptus" />Tu clase</span>
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-clay" />Ausencia</span>
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-terracotta" />Retiros</span>
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-ochre" />Arte y Asana</span>
-                      </div>
-                    </div>
-                  );
-                })()}
+                    const openSundayCheckout = () =>
+                      onCheckout({
+                        title: evt.title,
+                        targetType:
+                          evt.kind === 'SUNDAY_GALLECS' ? 'SUNDAY_GALLECS' : 'SUNDAY_INDOOR',
+                        targetId: evt.id,
+                        amountCents: evt.priceCents,
+                        totalAgreedCents: evt.priceCents,
+                        requireNoCancelConsent: true,
+                        defaultStudentName: activeStudent.fullName,
+                        defaultStudentPhone: activeStudent.phoneE164,
+                        defaultStudentEmail: activeStudent.email,
+                      });
 
-                {/* Segmented control: Shaleta | Domingos */}
-                <div className="grid grid-cols-2 p-1 rounded-2xl bg-travertine border border-sand">
-                  <button
-                    type="button"
-                    onClick={() => setClassesSegment('shaleta')}
-                    className={`py-2 rounded-xl text-[12px] font-semibold transition-all ${
-                      classesSegment === 'shaleta' ? 'bg-linen-ivory text-ink-obsidian shadow-card' : 'text-ink-stone'
-                    }`}
-                  >
-                    Shaleta (M/J)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setClassesSegment('sundays')}
-                    className={`py-2 rounded-xl text-[12px] font-semibold transition-all ${
-                      classesSegment === 'sundays' ? 'bg-linen-ivory text-ink-obsidian shadow-card' : 'text-ink-stone'
-                    }`}
-                  >
-                    Domingos
-                  </button>
-                </div>
+                    return (
+                      <div key={evt.id} className="bg-linen-ivory rounded-3xl border border-sand overflow-hidden shadow-card">
+                        <div className="relative aspect-[16/9]">
+                          <img src={evt.coverImageUrl} alt={evt.title} className="w-full h-full object-cover" />
+                          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-clay text-linen-ivory text-[10px] font-semibold">
+                            {t.common.noCancellation}
+                          </span>
+                          <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-ink-obsidian/80 text-linen-ivory text-[11px] font-semibold tabular-nums">
+                            {formatEur(evt.priceCents)}
+                          </span>
+                        </div>
+                        <div className="p-4 space-y-2.5">
+                          <h3 className="font-serif text-[21px] leading-snug text-ink-obsidian">{evt.title}</h3>
+                          <p className="text-[11px] font-semibold text-terracotta tabular-nums">
+                            {formatHumanDateRange(evt.startDate, evt.endDate, lang)} · {evt.startTime}–{evt.endTime}
+                          </p>
+                          <p className="text-[12px] text-ink-earth flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-terracotta shrink-0" />
+                            <span>{showExactLoc ? evt.location.exactName : evt.location.publicArea}</span>
+                          </p>
 
-                {classesSegment === 'shaleta' ? (
-                  <div className="space-y-3">
-                    <div className="p-3 rounded-2xl bg-travertine/70 border border-sand text-[11px] text-ink-earth leading-snug">
-                      {t.shaleta.assignedOnly} {t.shaleta.noRecovery}
-                    </div>
-                    {visibleSessions.upcoming
-                      .filter((sess) => sess.status !== 'CANCELLED_STUDIO')
-                      .map((sess) => {
-                      const myBooking = sess.bookings.find(
-                        (b) =>
-                          b.studentId === activeStudent.id &&
-                          (b.status === 'CONFIRMED' || b.status === 'PENDING_VERIFICATION' || b.status === 'ATTENDED')
-                      );
-                      const elig = checkRegularBookingEligibility(
-                        activeStudent,
-                        sess,
-                        state.settings.pricing.dropInCents
-                      );
-                      const isLockedDay =
-                        activeStudent.plan !== 'DROP_IN' &&
-                        !activeStudent.assignedDays.includes(sess.dayOfWeek);
-                      return (
-                        <div
-                          key={sess.id}
-                          className="p-4 rounded-2xl bg-linen-ivory border border-sand shadow-card space-y-2.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="text-[11px] uppercase tracking-wider font-semibold text-terracotta">
-                                {sess.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {sess.startTime}–{sess.endTime}
-                              </p>
-                              <h3 className="text-[14px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
-                                {sess.dateKey}
-                              </h3>
-                              <p className="text-[11px] text-ink-stone">{sess.notes}</p>
-                            </div>
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums ${
-                                sess.occupiedCount >= sess.capacity
-                                  ? 'bg-clay-soft text-clay'
-                                  : 'bg-eucalyptus-soft text-eucalyptus-deep'
-                              }`}
-                            >
-                              {sess.occupiedCount}/{sess.capacity}
-                            </span>
-                          </div>
-
-                          <div className="h-1.5 w-full rounded-full bg-travertine overflow-hidden">
-                            <div
-                              className="h-full bg-eucalyptus rounded-full transition-all"
-                              style={{ width: `${Math.min(100, (sess.occupiedCount / sess.capacity) * 100)}%` }}
-                            />
-                          </div>
-
-                          {myBooking ? (
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-eucalyptus-deep">
-                                <CheckCircle2 className="w-4 h-4" />
-                                {myBooking.status === 'PENDING_VERIFICATION'
-                                  ? 'Pendiente de verificar'
-                                  : myBooking.status === 'ATTENDED'
-                                    ? 'Asistida'
-                                    : 'Plaza reservada'}
+                          {/* Poll Quorum Bar */}
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-[11px] text-ink-stone tabular-nums gap-2">
+                              <span>
+                                <strong>{paidCount}</strong> pagadas · <strong>{interestedCount}</strong> en encuesta / mín. {minQ}
+                                {evt.maxParticipants ? ` · máx. ${evt.maxParticipants}` : ''}
                               </span>
-                              {myBooking.status === 'CONFIRMED' && (
-                                <button
-                                  type="button"
-                                  onClick={() => setAbsenceTarget(sess)}
-                                  className="px-3 py-1.5 rounded-full border border-clay/35 bg-clay-soft/60 text-clay text-[11px] font-semibold"
+                              <span className={quorumReached ? 'text-eucalyptus-deep font-semibold' : ''}>
+                                {quorumReached ? '¡Mínimo!' : `${quorumPct}%`}
+                              </span>
+                            </div>
+                            <div className="relative h-2 rounded-full bg-travertine overflow-hidden">
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full bg-ochre/70 transition-all"
+                                style={{ width: `${quorumPct}%` }}
+                              />
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full bg-eucalyptus transition-all"
+                                style={{ width: `${paidPct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          {me?.refundPending && (
+                            <div className="p-2.5 rounded-xl bg-clay-soft/85 border border-clay/30 text-[11.5px] font-semibold text-clay">
+                              Devolución pendiente por no alcanzar el mínimo de 7 personas.
+                            </div>
+                          )}
+
+                          {me && me.rosterStatus !== 'INTERESTED' ? (
+                            <div className="space-y-2 pt-1">
+                              <div className="flex items-center justify-between text-[12px]">
+                                <span className="font-semibold text-eucalyptus-deep">
+                                  {me.rosterStatus === 'ABSENCE_NO_REFUND'
+                                    ? 'Ausencia comunicada (sin reembolso)'
+                                    : me.rosterStatus === 'PENDING_VERIFICATION'
+                                      ? 'Pago pendiente de verificar'
+                                      : 'Plaza confirmada'}
+                                </span>
+                                <a
+                                  href={evt.location.googleMapsUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-ink-earth underline text-[11px]"
                                 >
-                                  {t.shaleta.notifyAbsence}
-                                </button>
+                                  Ver mapa
+                                </a>
+                              </div>
+                              {me.rosterStatus === 'CONFIRMED' && (
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSundayAbsenceTarget({
+                                        eventId: evt.id,
+                                        participantId: me.id,
+                                        title: evt.title,
+                                      })
+                                    }
+                                    className="flex-1 py-2 rounded-full border border-sand bg-travertine text-[11px] font-medium text-ink-earth"
+                                  >
+                                    Avisar ausencia
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setTransferTarget({ eventId: evt.id, participantId: me.id, title: evt.title })
+                                    }
+                                    className="flex-1 py-2 rounded-full border border-terracotta/40 bg-terracotta-soft text-[11px] font-semibold text-terracotta-dark"
+                                  >
+                                    Ceder a amiga
+                                  </button>
+                                </div>
                               )}
                             </div>
-                          ) : isLockedDay ? (
-                            <div className="flex items-center gap-1.5 text-[11px] text-ink-stone pt-1">
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>Día no asignado a tu tarifa</span>
+                          ) : me?.rosterStatus === 'INTERESTED' && quorumReached ? (
+                            <div className="space-y-2 pt-1">
+                              <div className="p-2.5 rounded-xl bg-terracotta-soft border border-terracotta/35 text-[11.5px] font-semibold text-terracotta-dark text-center">
+                                ¡Mínimo de {minQ} alcanzado! Pago obligatorio para confirmar tu plaza.
+                              </div>
+                              <button
+                                type="button"
+                                onClick={openSundayCheckout}
+                                className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold shadow-warm active:scale-[0.98]"
+                              >
+                                ¡Ya somos {minQ}! Pagar ahora ({formatEur(evt.priceCents)})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleSundayInterest(evt.id)}
+                                className="w-full py-1 text-[11px] text-ink-stone underline"
+                              >
+                                Quitar mi interés
+                              </button>
                             </div>
-                          ) : elig.mode === 'FIFTH_WEEK_DROP_IN' || elig.mode === 'NON_ASSIGNED_DROP_IN' ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onCheckout({
-                                  title:
-                                    elig.mode === 'FIFTH_WEEK_DROP_IN'
-                                      ? `5ª sesión (${sess.dateKey})`
-                                      : `Clase suelta (${sess.dateKey})`,
-                                  targetType:
-                                    elig.mode === 'FIFTH_WEEK_DROP_IN'
-                                      ? 'SHALETA_FIFTH_WEEK'
-                                      : 'SHALETA_DROP_IN',
-                                  targetId: sess.id,
-                                  amountCents: state.settings.pricing.dropInCents,
-                                })
-                              }
-                              className="w-full py-2.5 rounded-full bg-ochre text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
-                            >
-                              {elig.mode === 'FIFTH_WEEK_DROP_IN'
-                                ? t.shaleta.fifthWeekCta
-                                : `Reservar clase suelta (${formatEur(state.settings.pricing.dropInCents)})`}
-                            </button>
+                          ) : me?.rosterStatus === 'INTERESTED' ? (
+                            <div className="space-y-2 pt-1">
+                              <div className="p-2.5 rounded-xl bg-ochre-soft/80 border border-ochre/30 text-[11.5px] text-ochre-deep text-center font-medium">
+                                Apuntada en la encuesta · Te avisaremos al llegar a {minQ}.
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isFull}
+                                onClick={openSundayCheckout}
+                                className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold disabled:opacity-45 active:scale-[0.98]"
+                              >
+                                Reservar y pagar ya ({formatEur(evt.priceCents)})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleSundayInterest(evt.id)}
+                                className="w-full py-1 text-[11px] text-ink-stone underline"
+                              >
+                                Quitar mi interés
+                              </button>
+                            </div>
+                          ) : !quorumReached ? (
+                            <div className="space-y-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleSundayInterest(evt.id)}
+                                className="w-full py-2.5 rounded-full bg-ochre-soft border border-ochre/45 text-ochre-deep text-[12.5px] font-semibold active:scale-[0.98]"
+                              >
+                                Me interesa (encuesta · pagar al llegar a {minQ})
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isFull}
+                                onClick={openSundayCheckout}
+                                className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold disabled:opacity-45 active:scale-[0.98]"
+                              >
+                                Reservar y pagar ya ({formatEur(evt.priceCents)})
+                              </button>
+                              <p className="text-[10.5px] text-center text-ink-stone">
+                                Si no se llega al mínimo de {minQ} personas, te devolvemos el importe.
+                              </p>
+                            </div>
                           ) : (
                             <button
                               type="button"
-                              disabled={!elig.allowed}
-                              onClick={() => bookRegularSession(sess.id)}
-                              className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12px] font-semibold disabled:opacity-40 active:scale-[0.98]"
+                              disabled={isFull}
+                              onClick={openSundayCheckout}
+                              className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold disabled:opacity-45 active:scale-[0.98]"
                             >
-                              {elig.allowed ? 'Reservar mi esterilla' : lang === 'ca' ? elig.reasonCa : elig.reasonEs}
+                              {isFull ? 'Plazas completas' : `Ver ubicación y reservar (${formatEur(evt.priceCents)})`}
                             </button>
                           )}
                         </div>
-                      );
-                    })}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
 
-                    {visibleSessions.recentCompleted.length > 0 && (
-                      <div className="pt-2 space-y-2.5">
-                        <p className="text-[10px] uppercase tracking-[0.16em] text-ink-stone font-semibold px-1">
-                          Realizadas recientes (semana en curso · máx. 3)
+              if (!isShaletaMember) {
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <h1 className="font-serif text-[28px] text-ink-obsidian">Domingos y Calendario</h1>
+                      <button
+                        type="button"
+                        onClick={() => setNormOpen(true)}
+                        className="px-3 py-1.5 rounded-full bg-linen-ivory border border-sand text-[11px] font-semibold text-ink-earth"
+                      >
+                        Normativa
+                      </button>
+                    </div>
+
+                    {/* Warm upgrade banner on Clases */}
+                    <div className="p-4 rounded-3xl bg-terracotta-soft/85 border border-terracotta/35 shadow-card space-y-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <Sparkles className="w-5 h-5 text-terracotta-dark shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-serif text-[20px] leading-tight text-ink-obsidian">
+                            ¿Quieres venir a las clases de Martes y Jueves?
+                          </p>
+                          {activeStudent.requestedPlan ? (
+                            <p className="text-[12px] text-terracotta-dark font-semibold mt-1">
+                              Solicitud pendiente de validación por Laura.
+                            </p>
+                          ) : (
+                            <p className="text-[11.5px] text-ink-earth mt-1">
+                              Activa tu tarifa mensual Shaleta y reserva tus esterillas de Martes o Jueves.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {!activeStudent.requestedPlan && (
+                        <button
+                          type="button"
+                          onClick={() => setUpgradeSheetOpen(true)}
+                          className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold shadow-warm active:scale-[0.98]"
+                        >
+                          Pasar a Alumna Shaleta
+                        </button>
+                      )}
+                    </div>
+
+                    <section className="space-y-2.5">
+                      <h2 className="font-serif text-[22px] text-ink-obsidian">
+                        Domingos (encuesta mensual y reservas)
+                      </h2>
+                      {renderSundayCards()}
+                    </section>
+
+                    <section className="space-y-2.5 pt-2">
+                      <AnnualCalendarGrid
+                        year={calendarYear}
+                        onYearChange={setCalendarYear}
+                        closures={state.settings.closures}
+                        sessions={state.sessions}
+                        events={state.events.filter((e) => e.isPublic && e.status !== 'CANCELLED')}
+                        editable={false}
+                        lang={lang}
+                        onSelectEvent={(eventId) => {
+                          const found = state.events.find((e) => e.id === eventId);
+                          if (found) setSelectedEvent(found);
+                        }}
+                      />
+                    </section>
+                  </>
+                );
+              }
+
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h1 className="font-serif text-[28px] text-ink-obsidian">Clases</h1>
+                    <div className="flex items-center gap-1.5">
+                      <div className="inline-flex p-0.5 rounded-full bg-travertine border border-sand">
+                        {([
+                          ['list', 'Lista'],
+                          ['calendar', 'Mes'],
+                        ] as const).map(([v, label]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => setClassesView(v)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                              classesView === v ? 'bg-ink-obsidian text-linen-ivory' : 'text-ink-stone'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setNormOpen(true)}
+                        className="px-3 py-1.5 rounded-full bg-linen-ivory border border-sand text-[11px] font-semibold text-ink-earth"
+                      >
+                        Normativa
+                      </button>
+                    </div>
+                  </div>
+
+                  {classesView === 'calendar' && (
+                    <AnnualCalendarGrid
+                      year={calendarYear}
+                      onYearChange={setCalendarYear}
+                      closures={state.settings.closures}
+                      sessions={state.sessions}
+                      events={state.events.filter((e) => e.isPublic && e.status !== 'CANCELLED')}
+                      editable={false}
+                      lang={lang}
+                      onSelectEvent={(eventId) => {
+                        const found = state.events.find((e) => e.id === eventId);
+                        if (found) setSelectedEvent(found);
+                      }}
+                    />
+                  )}
+
+                  {/* Segmented control: Shaleta | Domingos */}
+                  <div className="grid grid-cols-2 p-1 rounded-2xl bg-travertine border border-sand">
+                    <button
+                      type="button"
+                      onClick={() => setClassesSegment('shaleta')}
+                      className={`py-2 rounded-xl text-[12px] font-semibold transition-all ${
+                        classesSegment === 'shaleta' ? 'bg-linen-ivory text-ink-obsidian shadow-card' : 'text-ink-stone'
+                      }`}
+                    >
+                      Shaleta (M/J)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClassesSegment('sundays')}
+                      className={`py-2 rounded-xl text-[12px] font-semibold transition-all ${
+                        classesSegment === 'sundays' ? 'bg-linen-ivory text-ink-obsidian shadow-card' : 'text-ink-stone'
+                      }`}
+                    >
+                      Domingos
+                    </button>
+                  </div>
+
+                  {classesSegment === 'shaleta' ? (
+                    <div className="space-y-3">
+                      <div className="p-3 rounded-2xl bg-travertine/70 border border-sand text-[11px] text-ink-earth leading-snug">
+                        {ABSENCE_POLICY_TEXT}
+                      </div>
+
+                      {/* Material Necesario Card */}
+                      <div className="p-3.5 rounded-3xl bg-linen-ivory border border-sand shadow-card space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wider font-semibold text-terracotta-dark">
+                              Curso 2026–2027
+                            </p>
+                            <h3 className="font-serif text-[20px] leading-tight text-ink-obsidian">
+                              Material Necesario
+                            </h3>
+                          </div>
+                          <a
+                            href={state.settings.materialPdfUrl}
+                            download="Material-Shaleta-2026-2027.pdf"
+                            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-terracotta text-linen-ivory text-[11px] font-semibold active:scale-95"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar PDF de material</span>
+                          </a>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMaterialZoomOpen(true)}
+                          className="w-full rounded-2xl overflow-hidden border border-sand bg-linen-canvas active:scale-[0.99] transition-transform"
+                          aria-label="Ampliar imagen de material necesario"
+                        >
+                          <img
+                            src={state.settings.materialImageUrl}
+                            alt="Material necesario Shaleta 2026-2027"
+                            className="w-full max-h-48 object-cover object-top"
+                          />
+                        </button>
+                        <p className="text-[10.5px] text-ink-stone text-center">
+                          Toca la imagen para ampliarla o descarga el PDF.
                         </p>
-                        {[...visibleSessions.recentCompleted].reverse().map((sess) => {
-                          const myBooking = sess.bookings.find((b) => b.studentId === activeStudent.id);
+                      </div>
+
+                      {visibleSessions.upcoming
+                        .filter((sess) => sess.status === 'SCHEDULED')
+                        .map((sess) => {
+                          const myBooking = sess.bookings.find(
+                            (b) =>
+                              b.studentId === activeStudent.id &&
+                              (b.status === 'CONFIRMED' || b.status === 'PENDING_VERIFICATION' || b.status === 'ATTENDED')
+                          );
+                          const elig = checkRegularBookingEligibility(
+                            activeStudent,
+                            sess,
+                            state.settings.pricing.dropInCents
+                          );
+                          const freeSpots = Math.max(0, sess.capacity - sess.occupiedCount);
                           return (
                             <div
                               key={sess.id}
-                              className="p-3.5 rounded-2xl bg-linen-ivory/75 border border-sand/70 flex items-center justify-between gap-2"
+                              className="p-4 rounded-2xl bg-linen-ivory border border-sand shadow-card space-y-2.5"
                             >
-                              <div>
-                                <p className="text-[10px] uppercase tracking-wider font-semibold text-ink-stone">
-                                  {sess.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {sess.startTime}–{sess.endTime}
-                                </p>
-                                <p className="text-[13px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
-                                  {sess.dateKey}
-                                </p>
-                                <p className="text-[11px] text-ink-stone">{sess.notes}</p>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-[11px] uppercase tracking-wider font-semibold text-terracotta">
+                                    {sess.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {sess.startTime}–{sess.endTime}
+                                  </p>
+                                  <h3 className="text-[14px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
+                                    {sess.dateKey}
+                                  </h3>
+                                  <p className="text-[11px] text-ink-stone">{sess.notes}</p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span
+                                    className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums ${
+                                      freeSpots === 0
+                                        ? 'bg-clay-soft text-clay'
+                                        : 'bg-eucalyptus-soft text-eucalyptus-deep'
+                                    }`}
+                                  >
+                                    {freeSpots === 0 ? 'Completo' : `${freeSpots} libres`}
+                                  </span>
+                                  <p className="text-[10px] text-ink-stone tabular-nums mt-0.5">
+                                    {sess.occupiedCount}/{sess.capacity} plazas
+                                  </p>
+                                </div>
                               </div>
-                              <span
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-semibold shrink-0 ${
-                                  myBooking?.status === 'ATTENDED'
-                                    ? 'bg-eucalyptus-soft text-eucalyptus-deep'
-                                    : myBooking?.status === 'ABSENCE_NOTIFIED'
-                                      ? 'bg-clay-soft text-clay'
-                                      : 'bg-travertine text-ink-stone'
-                                }`}
-                              >
-                                {myBooking?.status === 'ATTENDED'
-                                  ? 'Asistida ✓'
-                                  : myBooking?.status === 'ABSENCE_NOTIFIED'
-                                    ? 'Ausencia'
-                                    : 'Realizada'}
-                              </span>
+
+                              {sess.extraMaterial && sess.extraMaterial.length > 0 && (
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-terracotta-soft border border-terracotta/30 text-terracotta-dark text-[11px] font-semibold">
+                                  <Package className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Material extra: {sess.extraMaterial.join(', ')}</span>
+                                </div>
+                              )}
+
+                              <div className="h-1.5 w-full rounded-full bg-travertine overflow-hidden">
+                                <div
+                                  className="h-full bg-eucalyptus rounded-full transition-all"
+                                  style={{ width: `${Math.min(100, (sess.occupiedCount / sess.capacity) * 100)}%` }}
+                                />
+                              </div>
+
+                              {myBooking ? (
+                                <div className="flex items-center justify-between gap-2 pt-1">
+                                  <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-eucalyptus-deep">
+                                    <CheckCircle2 className="w-4 h-4" />
+                                    {myBooking.status === 'PENDING_VERIFICATION'
+                                      ? 'Pendiente de verificar'
+                                      : myBooking.status === 'ATTENDED'
+                                        ? 'Asistida'
+                                        : 'Plaza reservada'}
+                                  </span>
+                                  {myBooking.status === 'CONFIRMED' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setAbsenceTarget(sess)}
+                                      className="px-3 py-1.5 rounded-full border border-clay/35 bg-clay-soft/60 text-clay text-[11px] font-semibold"
+                                    >
+                                      {t.shaleta.notifyAbsence}
+                                    </button>
+                                  )}
+                                </div>
+                              ) : elig.mode === 'QUOTA' && elig.allowed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => bookRegularSession(sess.id)}
+                                  className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold active:scale-[0.98]"
+                                >
+                                  Apuntarme a esta clase ({freeSpots} libres)
+                                </button>
+                              ) : elig.mode === 'NON_ASSIGNED_DROP_IN' && !elig.allowed ? (
+                                <div className="flex items-center gap-1.5 text-[11px] text-ink-stone pt-1">
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>{lang === 'ca' ? elig.reasonCa : elig.reasonEs}</span>
+                                </div>
+                              ) : (elig.mode === 'FIFTH_WEEK_DROP_IN' || elig.mode === 'NON_ASSIGNED_DROP_IN') && elig.allowed ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onCheckout({
+                                      title:
+                                        elig.mode === 'FIFTH_WEEK_DROP_IN'
+                                          ? `5ª sesión (${sess.dateKey})`
+                                          : `Clase suelta (${sess.dateKey})`,
+                                      targetType:
+                                        elig.mode === 'FIFTH_WEEK_DROP_IN'
+                                          ? 'SHALETA_FIFTH_WEEK'
+                                          : 'SHALETA_DROP_IN',
+                                      targetId: sess.id,
+                                      amountCents: state.settings.pricing.dropInCents,
+                                    })
+                                  }
+                                  className="w-full py-2.5 rounded-full bg-ochre text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
+                                >
+                                  {elig.mode === 'FIFTH_WEEK_DROP_IN'
+                                    ? t.shaleta.fifthWeekCta
+                                    : `Reservar clase suelta (${formatEur(state.settings.pricing.dropInCents)})`}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12px] font-semibold opacity-40"
+                                >
+                                  {lang === 'ca' ? elig.reasonCa : elig.reasonEs}
+                                </button>
+                              )}
                             </div>
                           );
                         })}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-3.5">
-                    {sundayEvents.map((evt) => {
-                      const me = evt.participants.find((p) => p.userId === activeStudent.id);
-                      const quorumPct = Math.min(100, Math.round((evt.confirmedCount / evt.minParticipants) * 100));
-                      const showExactLoc = evt.locationVisibility === 'PUBLIC' || Boolean(me);
-                      return (
-                        <div key={evt.id} className="bg-linen-ivory rounded-3xl border border-sand overflow-hidden shadow-card">
-                          <div className="relative aspect-[16/9]">
-                            <img src={evt.coverImageUrl} alt={evt.title} className="w-full h-full object-cover" />
-                            <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-clay text-linen-ivory text-[10px] font-semibold">
-                              {t.common.noCancellation}
-                            </span>
-                            <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-ink-obsidian/80 text-linen-ivory text-[11px] font-semibold tabular-nums">
-                              {formatEur(evt.priceCents)}
-                            </span>
-                          </div>
-                          <div className="p-4 space-y-2.5">
-                            <h3 className="font-serif text-[21px] leading-snug text-ink-obsidian">{evt.title}</h3>
-                            <p className="text-[11px] font-semibold text-terracotta tabular-nums">
-                              {formatHumanDateRange(evt.startDate, evt.endDate, lang)} · {evt.startTime}–{evt.endTime}
-                            </p>
-                            <p className="text-[12px] text-ink-earth flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-terracotta shrink-0" />
-                              <span>{showExactLoc ? evt.location.exactName : evt.location.publicArea}</span>
-                            </p>
-                            <div className="space-y-1">
-                              <div className="flex justify-between text-[11px] text-ink-stone tabular-nums">
-                                <span>
-                                  Confirmadas: <strong>{evt.confirmedCount}</strong> / mín. {evt.minParticipants}
-                                  {evt.maxParticipants ? ` · máx. ${evt.maxParticipants}` : ''}
-                                </span>
-                                <span>{quorumPct}%</span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-travertine overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    evt.confirmedCount >= evt.minParticipants ? 'bg-eucalyptus' : 'bg-ochre'
-                                  }`}
-                                  style={{ width: `${quorumPct}%` }}
-                                />
-                              </div>
-                            </div>
 
-                            {me ? (
-                              <div className="space-y-2 pt-1">
-                                <div className="flex items-center justify-between text-[12px]">
-                                  <span className="font-semibold text-eucalyptus-deep">
-                                    {me.rosterStatus === 'ABSENCE_NO_REFUND'
-                                      ? 'Ausencia comunicada (sin reembolso)'
-                                      : me.rosterStatus === 'PENDING_VERIFICATION'
-                                        ? 'Pago pendiente de verificar'
-                                        : 'Plaza confirmada'}
-                                  </span>
-                                  <a
-                                    href={evt.location.googleMapsUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-ink-earth underline text-[11px]"
-                                  >
-                                    Ver mapa
-                                  </a>
-                                </div>
-                                {me.rosterStatus === 'CONFIRMED' && (
-                                  <div className="flex gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSundayAbsenceTarget({
-                                          eventId: evt.id,
-                                          participantId: me.id,
-                                          title: evt.title,
-                                        })
-                                      }
-                                      className="flex-1 py-2 rounded-full border border-sand bg-travertine text-[11px] font-medium text-ink-earth"
-                                    >
-                                      Avisar ausencia
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setTransferTarget({ eventId: evt.id, participantId: me.id, title: evt.title })
-                                      }
-                                      className="flex-1 py-2 rounded-full border border-terracotta/40 bg-terracotta-soft text-[11px] font-semibold text-terracotta-dark"
-                                    >
-                                      Ceder a amiga
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEvent(evt)}
-                                className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold active:scale-[0.98]"
+                      {visibleSessions.recentCompleted.length > 0 && (
+                        <div className="pt-2 space-y-2.5">
+                          <p className="text-[10px] uppercase tracking-[0.16em] text-ink-stone font-semibold px-1">
+                            Realizadas recientes (semana en curso · máx. 3)
+                          </p>
+                          {[...visibleSessions.recentCompleted].reverse().map((sess) => {
+                            const myBooking = sess.bookings.find((b) => b.studentId === activeStudent.id);
+                            return (
+                              <div
+                                key={sess.id}
+                                className="p-3.5 rounded-2xl bg-linen-ivory/75 border border-sand/70 flex items-center justify-between gap-2"
                               >
-                                Ver ubicación y reservar ({formatEur(evt.priceCents)})
-                              </button>
-                            )}
-                          </div>
+                                <div>
+                                  <p className="text-[10px] uppercase tracking-wider font-semibold text-ink-stone">
+                                    {sess.dayOfWeek === 'TUE' ? t.common.tuesday : t.common.thursday} · {sess.startTime}–{sess.endTime}
+                                  </p>
+                                  <p className="text-[13px] font-semibold text-ink-obsidian tabular-nums mt-0.5">
+                                    {sess.dateKey}
+                                  </p>
+                                  <p className="text-[11px] text-ink-stone">{sess.notes}</p>
+                                </div>
+                                <span
+                                  className={`px-2.5 py-1 rounded-full text-[10px] font-semibold shrink-0 ${
+                                    myBooking?.status === 'ATTENDED'
+                                      ? 'bg-eucalyptus-soft text-eucalyptus-deep'
+                                      : myBooking?.status === 'ABSENCE_NOTIFIED'
+                                        ? 'bg-clay-soft text-clay'
+                                        : 'bg-travertine text-ink-stone'
+                                  }`}
+                                >
+                                  {myBooking?.status === 'ATTENDED'
+                                    ? 'Asistida ✓'
+                                    : myBooking?.status === 'ABSENCE_NOTIFIED'
+                                      ? 'Ausencia'
+                                      : 'Realizada'}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
+                      )}
+                    </div>
+                  ) : (
+                    renderSundayCards()
+                  )}
+                </>
+              );
+            })()}
 
             {activeTab === 'experiences' && (
               <>
@@ -1147,34 +1401,67 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
                     </div>
                   </div>
                   <div className="flex items-center justify-between pt-2.5 border-t border-sand/60 text-[12px]">
-                    <span className="text-ink-earth">
-                      {activeStudent.plan === 'PLAN_2_DAYS' ? t.shaleta.plan2 : t.shaleta.plan1}
-                    </span>
-                    <span className="font-semibold tabular-nums">
-                      {formatEur(activeStudent.monthlyPriceCents)}/mes
-                    </span>
+                    {isShaletaMember ? (
+                      <>
+                        <span className="text-ink-earth">
+                          {activeStudent.plan === 'PLAN_2_DAYS' ? t.shaleta.plan2 : t.shaleta.plan1}
+                          <span className="block text-[10.5px] text-ink-stone tabular-nums">
+                            {monthQuota.availableInCalendar} clases en calendario · {monthQuota.remaining} disp.
+                          </span>
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          {formatEur(activeStudent.monthlyPriceCents)}/mes
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-ink-earth">Alumna de Eventos</span>
+                        <span className="text-[11px] font-semibold text-ink-stone">Sin tarifa M/J</span>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {/* 1-month advance notice change */}
-                <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
-                  <h3 className="text-[13px] font-semibold text-ink-obsidian">{t.shaleta.changePlanTitle}</h3>
-                  <p className="text-[11px] text-ink-stone leading-relaxed">{t.shaleta.changePlanRule}</p>
-                  {activeStudent.pendingChange ? (
-                    <div className="p-3 rounded-xl bg-ochre-soft border border-ochre/30 text-[12px] text-ochre-deep">
-                      Solicitud activa: <strong>{activeStudent.pendingChange.type}</strong> · Efectiva el mes{' '}
-                      <strong className="tabular-nums">{activeStudent.pendingChange.effectiveMonth}</strong>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setPlanSheetOpen(true)}
-                      className="w-full py-2.5 rounded-full bg-travertine border border-sand text-[12px] font-semibold text-ink-obsidian"
-                    >
-                      Solicitar baja o cambio 2→1
-                    </button>
-                  )}
-                </div>
+                {/* Upgrade to Shaleta (Events-only) OR 1-month advance notice change */}
+                {isShaletaMember ? (
+                  <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
+                    <h3 className="text-[13px] font-semibold text-ink-obsidian">{t.shaleta.changePlanTitle}</h3>
+                    <p className="text-[11px] text-ink-stone leading-relaxed">{t.shaleta.changePlanRule}</p>
+                    {activeStudent.pendingChange ? (
+                      <div className="p-3 rounded-xl bg-ochre-soft border border-ochre/30 text-[12px] text-ochre-deep">
+                        Solicitud activa: <strong>{activeStudent.pendingChange.type}</strong> · Efectiva el mes{' '}
+                        <strong className="tabular-nums">{activeStudent.pendingChange.effectiveMonth}</strong>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPlanSheetOpen(true)}
+                        className="w-full py-2.5 rounded-full bg-travertine border border-sand text-[12px] font-semibold text-ink-obsidian"
+                      >
+                        Solicitar baja o cambio 2→1
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-terracotta-soft/80 border border-terracotta/30 space-y-2.5">
+                    <h3 className="text-[13px] font-semibold text-ink-obsidian">
+                      ¿Quieres venir a las clases de Martes y Jueves?
+                    </h3>
+                    {activeStudent.requestedPlan ? (
+                      <p className="text-[12px] text-terracotta-dark font-semibold">
+                        Solicitud pendiente de validación por Laura.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setUpgradeSheetOpen(true)}
+                        className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
+                      >
+                        Pasar a Alumna Shaleta
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Editable injury notes */}
                 <div className="p-4 rounded-2xl bg-linen-ivory border border-sand space-y-2.5">
@@ -1390,7 +1677,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
         subtitle={absenceTarget?.dateKey}
       >
         <div className="space-y-4">
-          <p className="text-[13px] text-ink-earth leading-relaxed">{t.shaleta.absenceConfirmBody}</p>
+          <p className="text-[13px] text-ink-earth leading-relaxed">{ABSENCE_POLICY_TEXT}</p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -1939,13 +2226,138 @@ export const StudentApp: React.FC<StudentAppProps> = ({ onCheckout, onOpenAccess
         </form>
       </BottomSheet>
 
+      {/* Upgrade to Shaleta BottomSheet (Events-only students) */}
+      <BottomSheet
+        open={upgradeSheetOpen}
+        onClose={() => setUpgradeSheetOpen(false)}
+        title="Pasar a Alumna Shaleta"
+        subtitle="Martes y Jueves · 20:00–21:00 h · Espai Shaleta"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <p className="text-[11.5px] font-semibold text-ink-stone">
+              Elige tu tarifa y día fijo
+            </p>
+            {([
+              {
+                id: 'TUE' as const,
+                title: '1 día/sem (Martes)',
+                sub: '4 clases/mes · Martes fijo',
+                price: formatEur(state.settings.pricing.plan1DayCents),
+              },
+              {
+                id: 'THU' as const,
+                title: '1 día/sem (Jueves)',
+                sub: '4 clases/mes · Jueves fijo',
+                price: formatEur(state.settings.pricing.plan1DayCents),
+              },
+              {
+                id: 'BOTH' as const,
+                title: '2 días/sem (Martes y Jueves)',
+                sub: '8 clases/mes · Ambos días',
+                price: formatEur(state.settings.pricing.plan2DaysCents),
+              },
+            ]).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setUpgradeChoice(opt.id)}
+                className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
+                  upgradeChoice === opt.id
+                    ? 'bg-terracotta-soft border-terracotta text-ink-obsidian'
+                    : 'bg-linen-ivory border-sand text-ink-earth'
+                }`}
+              >
+                <div>
+                  <p className="text-[13px] font-semibold text-ink-obsidian">{opt.title}</p>
+                  <p className="text-[11px] text-ink-stone">{opt.sub}</p>
+                </div>
+                <span className="font-serif text-[20px] font-semibold tabular-nums text-ink-obsidian">
+                  {opt.price}/mes
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11.5px] font-semibold text-ink-stone">Método de pago</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                ['BIZUM_P2P', 'Bizum'],
+                ['CASH', 'Efectivo'],
+                ['BANK_TRANSFER', 'Transferencia'],
+              ] as const).map(([methodId, label]) => (
+                <button
+                  key={methodId}
+                  type="button"
+                  onClick={() => setUpgradeMethod(methodId)}
+                  className={`py-2.5 rounded-xl border text-[11px] font-semibold ${
+                    upgradeMethod === methodId
+                      ? 'bg-ink-obsidian text-linen-ivory border-ink-obsidian'
+                      : 'bg-linen-ivory border-sand text-ink-earth'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-[11px] text-ink-stone leading-snug bg-travertine border border-sand rounded-xl px-3 py-2">
+            Laura validará tu solicitud y el pago para activar tu plaza regular en el calendario.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => {
+              const plan = upgradeChoice === 'BOTH' ? 'PLAN_2_DAYS' : 'PLAN_1_DAY';
+              const fixedDay: Weekday = upgradeChoice === 'THU' ? 'THU' : 'TUE';
+              requestUpgradeToShaleta(plan, fixedDay, upgradeMethod);
+              setUpgradeSheetOpen(false);
+            }}
+            className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[13.5px] font-semibold shadow-warm active:scale-[0.98]"
+          >
+            Enviar solicitud de alta
+          </button>
+        </div>
+      </BottomSheet>
+
+      {/* Material Necesario Zoom Modal */}
+      <BottomSheet
+        open={materialZoomOpen}
+        onClose={() => setMaterialZoomOpen(false)}
+        title="Material Necesario"
+        subtitle="Curso 2026–2027 · Shaleta"
+        maxHeightClass="max-h-[92%]"
+      >
+        <div className="space-y-3">
+          <img
+            src={state.settings.materialImageUrl}
+            alt="Material necesario Shaleta 2026-2027 ampliado"
+            className="w-full rounded-2xl border border-sand object-contain bg-linen-canvas"
+          />
+          <a
+            href={state.settings.materialPdfUrl}
+            download="Material-Shaleta-2026-2027.pdf"
+            className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98]"
+          >
+            <Download className="w-4 h-4" />
+            <span>Descargar PDF de material</span>
+          </a>
+        </div>
+      </BottomSheet>
+
       <PublicEventSheet
         event={selectedEvent}
         onClose={() => setSelectedEvent(null)}
         onCheckout={onCheckout}
         isEnrolled={Boolean(
           selectedEvent?.participants.some(
-            (p) => p.userId === activeStudent.id && p.rosterStatus !== 'CANCELLED'
+            (p) =>
+              p.userId === activeStudent.id &&
+              p.rosterStatus !== 'CANCELLED' &&
+              p.rosterStatus !== 'TRANSFERRED_OUT' &&
+              p.rosterStatus !== 'INTERESTED'
           )
         )}
       />

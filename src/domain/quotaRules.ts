@@ -73,6 +73,7 @@ export function getMonthlyQuotaCap(plan: StudentRecord['plan']): number {
 }
 
 export function getWeekdayCap(student: StudentRecord, day: Weekday): number {
+  if (student.plan === 'PLAN_1_DAY' && student.isAlternate) return 4;
   if (!student.assignedDays.includes(day)) return 0;
   return 4;
 }
@@ -125,6 +126,39 @@ export function checkRegularBookingEligibility(
     };
   }
 
+  if (student.plan === 'NONE') {
+    return {
+      allowed: false,
+      mode: 'CLOSED',
+      reasonEs: 'Activa tu tarifa Shaleta para reservar clases M/J',
+      reasonCa: 'Activa la teva tarifa Shaleta per reservar classes Dm/Dj',
+      priceCents: 0,
+    };
+  }
+
+  if (student.plan === 'PLAN_1_DAY' && student.isAlternate) {
+    const totalUsed =
+      (student.sessionsUsedByWeekday.TUE || 0) + (student.sessionsUsedByWeekday.THU || 0);
+    if (totalUsed >= 4) {
+      const priceLabel = Math.round(dropInCents / 100);
+      return {
+        allowed: true,
+        mode: 'FIFTH_WEEK_DROP_IN',
+        reasonEs: `Has completado tus 4 sesiones del mes. Puedes reservar esta sesión extra como clase suelta (${priceLabel} €).`,
+        reasonCa: `Has completat les 4 sessions del mes. Pots reservar aquesta sessió extra com a classe solta (${priceLabel} €).`,
+        priceCents: dropInCents,
+      };
+    }
+
+    return {
+      allowed: true,
+      mode: 'QUOTA',
+      reasonEs: 'Incluida en tu tarifa mensual',
+      reasonCa: 'Inclosa a la teva tarifa mensual',
+      priceCents: 0,
+    };
+  }
+
   if (student.plan === 'PLAN_1_DAY' || student.plan === 'PLAN_2_DAYS') {
     const isAssigned = student.assignedDays.includes(session.dayOfWeek);
     if (!isAssigned) {
@@ -139,11 +173,12 @@ export function checkRegularBookingEligibility(
 
     const usedOnDay = student.sessionsUsedByWeekday[session.dayOfWeek] || 0;
     if (usedOnDay >= 4) {
+      const priceLabel = Math.round(dropInCents / 100);
       return {
         allowed: true,
         mode: 'FIFTH_WEEK_DROP_IN',
-        reasonEs: 'Has completado tus 4 sesiones del mes. Puedes reservar esta 5ª sesión como clase suelta (10 €).',
-        reasonCa: 'Has completat les 4 sessions del mes. Pots reservar aquesta 5a sessió com a classe solta (10 €).',
+        reasonEs: `Has completado tus 4 sesiones del mes. Puedes reservar esta 5ª sesión como clase suelta (${priceLabel} €).`,
+        reasonCa: `Has completat les 4 sessions del mes. Pots reservar aquesta 5a sessió com a classe solta (${priceLabel} €).`,
         priceCents: dropInCents,
       };
     }
@@ -157,7 +192,7 @@ export function checkRegularBookingEligibility(
     };
   }
 
-  // Drop-in / no monthly plan
+  // Drop-in plan
   return {
     allowed: true,
     mode: 'NON_ASSIGNED_DROP_IN',

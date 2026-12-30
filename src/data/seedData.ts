@@ -15,7 +15,9 @@ import {
   getFirstTuesdayOfNextMonth,
   getNextWeekday,
   getNextWeekendRange,
+  toDateKey,
 } from '../domain/dateUtils';
+import { getActiveSessionsInMonth } from '../domain/annualCalendar';
 
 function pad(n: number) {
   return String(n).padStart(2, '0');
@@ -83,6 +85,12 @@ export function createSeedState(): ShaletaState {
     },
     closures: [`${currentYear}-01-01`, `${currentYear}-01-06`, `${currentYear}-05-01`, `${currentYear}-08-15`, `${currentYear}-12-25`],
     defaultRetreatMinProfitCents: 30000,
+    hourlyRoomCostCents: 2400,
+    minHourlyProfitCents: 4000,
+    materialPdfUrl: '/docs/material-shaleta-2026-2027.pdf',
+    materialImageUrl: '/docs/material-shaleta-2026-2027.png',
+    calendarYear: currentYear,
+    cofounderEmail: 'claudia.arte@shaleta.es',
     normativaSections: [
       {
         id: 'norm-1',
@@ -98,12 +106,12 @@ export function createSeedState(): ShaletaState {
       {
         id: 'norm-2',
         title: {
-          es: 'No recuperación y aviso de baja',
-          ca: 'No recuperació i avís de baixa',
+          es: 'No recuperación y aviso de ausencia',
+          ca: 'No recuperació i avís d’absència',
         },
         body: {
-          es: 'No se recuperan clases perdidas ni se descuentan de la cuota. Si no puedes venir, te agradecemos avisar tu ausencia desde la app para liberar tu esterilla a otra persona como clase suelta (10 €).',
-          ca: 'No es recuperen classes perdudes ni es descompten de la quota. Si no pots venir, agraïm avisar la teva absència des de l’app per alliberar l’estoreta com a classe solta (10 €).',
+          es: 'Las clases perdidas no son reembolsables, no se recuperan ni se descuentan de la cuota mensual. Si no puedes venir, te agradecemos avisar tu ausencia desde la app para que Laura pueda organizar la sala.',
+          ca: 'Les classes perdudes no són reemborsables, no es recuperen ni es descompten de la quota mensual. Si no pots venir, agraïm avisar la teva absència des de l’app perquè la Laura pugui organitzar la sala.',
         },
       },
       {
@@ -175,6 +183,7 @@ export function createSeedState(): ShaletaState {
       role: 'STUDENT',
       plan: 'PLAN_1_DAY',
       assignedDays: ['TUE'],
+      isAlternate: true,
       monthlyPriceCents: 3000,
       monthlyPaymentStatus: 'PAID',
       monthlyPaymentMonth: ym,
@@ -384,13 +393,64 @@ export function createSeedState(): ShaletaState {
       active: true,
       createdAt: `${currentYear}-04-14T10:00:00Z`,
     },
+    {
+      id: 'stu-eva',
+      fullName: 'Eva Domingo',
+      email: 'eva.domingo@ejemplo.es',
+      phoneE164: '+34618776655',
+      role: 'STUDENT',
+      plan: 'NONE',
+      assignedDays: [],
+      monthlyPriceCents: 0,
+      monthlyPaymentStatus: 'UPCOMING',
+      monthlyPaymentMonth: ym,
+      sessionsUsedByWeekday: { TUE: 0, THU: 0 },
+      bookedSessionIds: [],
+      extraDropInSessionIds: [],
+      pendingChange: null,
+      injuries: '',
+      medicalNotes: '',
+      dietaryIntolerances: ['Gluten'],
+      dietaryNotes: 'Solo participa en retiros y domingos.',
+      adminNotes: 'Alumna de Eventos (sin tarifa mensual Shaleta).',
+      active: true,
+      createdAt: `${currentYear}-07-02T10:00:00Z`,
+    },
+    {
+      id: 'cofounder-claudia',
+      fullName: 'Clàudia Artista',
+      email: 'claudia.arte@shaleta.es',
+      phoneE164: '+34619887766',
+      role: 'COFOUNDER',
+      plan: 'NONE',
+      assignedDays: [],
+      monthlyPriceCents: 0,
+      monthlyPaymentStatus: 'UPCOMING',
+      monthlyPaymentMonth: ym,
+      sessionsUsedByWeekday: { TUE: 0, THU: 0 },
+      bookedSessionIds: [],
+      extraDropInSessionIds: [],
+      pendingChange: null,
+      injuries: '',
+      medicalNotes: '',
+      dietaryIntolerances: [],
+      dietaryNotes: '',
+      adminNotes: 'Co-fundadora del Taller Arte y Asana (acuerdo 50/50).',
+      active: true,
+      createdAt: `${currentYear}-01-10T10:00:00Z`,
+    },
   ];
 
   // Build real Tue/Thu sessions for the current month (plus ensure 5th Tuesday demo slot)
+  const todayKey = toDateKey(now);
   const tueThus = getMonthTuesThurs(currentYear, currentMonthIdx);
   const sessions: RegularSession[] = tueThus.map((item, idx) => {
+    const isUpcoming = item.dateKey >= todayKey;
     const roster = students.filter(
-      (s) => s.plan === 'PLAN_2_DAYS' || s.assignedDays.includes(item.dayOfWeek)
+      (s) =>
+        s.role === 'STUDENT' &&
+        (s.plan === 'PLAN_2_DAYS' || s.assignedDays.includes(item.dayOfWeek)) &&
+        (!isUpcoming || s.id !== 'stu-anna')
     );
     const subset = idx % 2 === 0 ? roster : roster.slice(0, Math.min(roster.length, 6));
     const bookings = subset.map((s) => ({
@@ -399,7 +459,7 @@ export function createSeedState(): ShaletaState {
       studentId: s.id,
       studentName: s.fullName,
       bookingType: s.plan,
-      status: idx < 2 ? ('ATTENDED' as const) : ('CONFIRMED' as const),
+      status: item.dateKey < todayKey ? ('ATTENDED' as const) : ('CONFIRMED' as const),
       hasInjuryAlert: Boolean(s.injuries),
       injurySafetyNote: s.injuries,
       quotaConsumed: true,
@@ -422,6 +482,7 @@ export function createSeedState(): ShaletaState {
       pendingVerificationCount: 0,
       status: 'SCHEDULED',
       notes: item.dayOfWeek === 'TUE' ? 'Hatha Vinyasa suave' : 'Yin & Respiración consciente',
+      durationHours: 1,
       bookings,
     };
   });
@@ -430,6 +491,9 @@ export function createSeedState(): ShaletaState {
   const tueSessions = sessions.filter((s) => s.dayOfWeek === 'TUE');
   if (tueSessions.length === 4) {
     const fifthDate = getFirstTuesdayOfNextMonth(currentYear, currentMonthIdx);
+    const fifthDemoStudents = students
+      .filter((s) => s.role === 'STUDENT' && s.id !== 'stu-anna' && s.plan !== 'NONE')
+      .slice(0, 5);
     sessions.push({
       id: fifthDate,
       dateKey: fifthDate,
@@ -440,12 +504,13 @@ export function createSeedState(): ShaletaState {
       coachId: 'coach-ina',
       coachName: 'Ina Morales (Coach)',
       capacity: 14,
-      occupiedCount: 5,
-      confirmedCount: 5,
+      occupiedCount: fifthDemoStudents.length,
+      confirmedCount: fifthDemoStudents.length,
       pendingVerificationCount: 0,
       status: 'SCHEDULED',
       notes: '5ª sesión del mes · Disponible como clase suelta (10 €)',
-      bookings: students.slice(0, 5).map((s) => ({
+      durationHours: 1,
+      bookings: fifthDemoStudents.map((s) => ({
         id: `${fifthDate}_${s.id}`,
         sessionId: fifthDate,
         studentId: s.id,
@@ -461,10 +526,18 @@ export function createSeedState(): ShaletaState {
     });
   }
 
-  // Update Anna's bookedSessionIds to reflect her sessions (excluding one future slot so she can book/test)
+  // Highlight extra material on one upcoming session
+  const nextMaterialSession =
+    sessions.find((s) => s.status === 'SCHEDULED' && s.dateKey >= todayKey) ??
+    sessions[sessions.length - 1];
+  if (nextMaterialSession) {
+    nextMaterialSession.extraMaterial = ['Rueda "Wheel"', '2 Bloques'];
+  }
+
+  // Sync Anna's bookedSessionIds strictly to sessions where she already has a booking
   const anna = students[0];
   anna.bookedSessionIds = sessions
-    .slice(0, 3)
+    .filter((s) => s.bookings.some((b) => b.studentId === anna.id))
     .map((s) => s.id);
 
   const houses: RetreatHouse[] = [
@@ -611,7 +684,7 @@ export function createSeedState(): ShaletaState {
       ],
       participantBilling: {
         'p-ret-1': { participantId: 'p-ret-1', eventId: 'evt-retreat-montseny', userId: 'stu-anna', agreedPriceCents: 36000, roomSupplementCents: 4500, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 28500, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-ANNA' },
-        'p-ret-2': { participantId: 'p-ret-2', eventId: 'evt-retreat-montseny', userId: 'stu-clara', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 24000, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'GATEWAY', paymentMethod: 'CARD', paymentReference: 'SHALETA-RET-CLARA' },
+        'p-ret-2': { participantId: 'p-ret-2', eventId: 'evt-retreat-montseny', userId: 'stu-clara', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 24000, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BANK_TRANSFER', paymentReference: 'SHALETA-RET-CLARA' },
         'p-ret-3': { participantId: 'p-ret-3', eventId: 'evt-retreat-montseny', userId: 'stu-nuria', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 24000, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BANK_TRANSFER', paymentReference: 'SHALETA-RET-NURIA' },
         'p-ret-4': { participantId: 'p-ret-4', eventId: 'evt-retreat-montseny', userId: 'stu-alba', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 24000, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-ALBA' },
         'p-ret-5': { participantId: 'p-ret-5', eventId: 'evt-retreat-montseny', userId: 'stu-mireia', agreedPriceCents: 36000, roomSupplementCents: 4500, depositPaidCents: 0, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 40500, paymentStatus: 'PENDING_VERIFICATION', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-MIREIA-7K' },
@@ -642,7 +715,7 @@ export function createSeedState(): ShaletaState {
       priceCents: 2000, // 20 €
       depositCents: 2000,
       targetMinProfitCents: 0,
-      roomCostCents: 4500, // 45 € coste sala
+      roomCostCents: 2400, // 24 € coste sala
       includeTaxAndFees: false,
       ivaRate: 0.21,
       gatewayFeeRate: 0.015,
@@ -665,7 +738,7 @@ export function createSeedState(): ShaletaState {
       rooms: [],
       scheduleItems: [],
       expenses: [
-        { id: 'ex-s-1', label: 'Alquiler sala domingo (2 h)', category: 'ROOM_RENT', costMode: 'FIXED', includesOrganizers: false, estimatedAmountCents: 4500, paidAmountCents: 4500, paymentStatus: 'PAID' },
+        { id: 'ex-s-1', label: 'Alquiler sala domingo (1 h)', category: 'ROOM_RENT', costMode: 'FIXED', includesOrganizers: false, estimatedAmountCents: 2400, paidAmountCents: 2400, paymentStatus: 'PAID' },
         { id: 'ex-s-2', label: 'Infusión bio y frutos secos', category: 'FOOD', costMode: 'FIXED', includesOrganizers: false, estimatedAmountCents: 1200, paidAmountCents: 1200, paymentStatus: 'PAID' },
       ],
       participants: [
@@ -675,13 +748,15 @@ export function createSeedState(): ShaletaState {
         { id: 'p-ss-4', eventId: 'evt-sun-sala', userId: 'stu-elena', fullName: 'Elena Camps', phoneE164: '+34666778899', rosterStatus: 'CONFIRMED', hasInjuryAlert: false, injurySafetyNote: '', dietaryIntolerances: [], dietaryNotes: '', checkedIn: false, transferCount: 0, createdAt: plusDays(-2) },
         { id: 'p-ss-5', eventId: 'evt-sun-sala', userId: 'stu-julia', fullName: 'Júlia Serra', phoneE164: '+34612340987', rosterStatus: 'CONFIRMED', hasInjuryAlert: false, injurySafetyNote: '', dietaryIntolerances: [], dietaryNotes: '', checkedIn: false, transferCount: 0, createdAt: plusDays(-2) },
         { id: 'p-ss-6', eventId: 'evt-sun-sala', userId: 'stu-sofia', fullName: 'Sofía Navarro', phoneE164: '+34677889900', rosterStatus: 'PENDING_VERIFICATION', hasInjuryAlert: true, injurySafetyNote: 'Rodilla izquierda', dietaryIntolerances: ['Vegana'], dietaryNotes: '', checkedIn: false, transferCount: 0, createdAt: plusDays(-1) },
+        { id: 'p-ss-7', eventId: 'evt-sun-sala', userId: 'stu-alba', fullName: 'Alba Ferrer', phoneE164: '+34699001122', rosterStatus: 'INTERESTED', hasInjuryAlert: true, injurySafetyNote: 'Cervicalgia postural', dietaryIntolerances: ['Gluten', 'Lactosa'], dietaryNotes: '', checkedIn: false, transferCount: 0, createdAt: plusDays(-1) },
+        { id: 'p-ss-8', eventId: 'evt-sun-sala', userId: 'stu-eva', fullName: 'Eva Domingo', phoneE164: '+34618776655', rosterStatus: 'INTERESTED', hasInjuryAlert: false, injurySafetyNote: '', dietaryIntolerances: ['Gluten'], dietaryNotes: 'Interesada en la encuesta del domingo', checkedIn: false, transferCount: 0, createdAt: plusDays(-1) },
       ],
       participantBilling: {
-        'p-ss-1': { participantId: 'p-ss-1', eventId: 'evt-sun-sala', userId: 'stu-anna', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'GATEWAY', paymentMethod: 'BIZUM_ECOMMERCE' },
-        'p-ss-2': { participantId: 'p-ss-2', eventId: 'evt-sun-sala', userId: 'stu-clara', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'GATEWAY', paymentMethod: 'APPLE_PAY' },
+        'p-ss-1': { participantId: 'p-ss-1', eventId: 'evt-sun-sala', userId: 'stu-anna', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P' },
+        'p-ss-2': { participantId: 'p-ss-2', eventId: 'evt-sun-sala', userId: 'stu-clara', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'CASH' },
         'p-ss-3': { participantId: 'p-ss-3', eventId: 'evt-sun-sala', userId: 'stu-marta', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P' },
-        'p-ss-4': { participantId: 'p-ss-4', eventId: 'evt-sun-sala', userId: 'stu-elena', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'GATEWAY', paymentMethod: 'CARD' },
-        'p-ss-5': { participantId: 'p-ss-5', eventId: 'evt-sun-sala', userId: 'stu-julia', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'GATEWAY', paymentMethod: 'CARD' },
+        'p-ss-4': { participantId: 'p-ss-4', eventId: 'evt-sun-sala', userId: 'stu-elena', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BANK_TRANSFER' },
+        'p-ss-5': { participantId: 'p-ss-5', eventId: 'evt-sun-sala', userId: 'stu-julia', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P' },
         'p-ss-6': { participantId: 'p-ss-6', eventId: 'evt-sun-sala', userId: 'stu-sofia', agreedPriceCents: 2000, roomSupplementCents: 0, depositPaidCents: 0, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 2000, paymentStatus: 'PENDING_VERIFICATION', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-DOM14-SOFIA-2P' },
       },
       createdAt: plusDays(-10),
@@ -762,8 +837,8 @@ export function createSeedState(): ShaletaState {
             refundedCents: 0,
             balanceDueCents: 0,
             paymentStatus: 'PAID' as const,
-            paymentTrack: 'GATEWAY' as const,
-            paymentMethod: 'BIZUM_ECOMMERCE' as const,
+            paymentTrack: 'MANUAL_ASSISTED' as const,
+            paymentMethod: 'BIZUM_P2P' as const,
           },
         ])
       ),
@@ -799,7 +874,10 @@ export function createSeedState(): ShaletaState {
       gatewayFeeRate: 0.015,
       gatewayFeeFixedCents: 25,
       collaboratorMode: 'PERCENT',
-      collaboratorValue: 30, // 30% beneficio artista invitada
+      collaboratorValue: 50, // 50% reparto beneficio co-fundadora
+      cofounderAccessEnabled: true,
+      cofounderEmail: 'claudia.arte@shaleta.es',
+      cofounderName: 'Clàudia Artista',
       organizersCount: 2,
       location: {
         publicArea: 'Mollet del Vallès · Estudio Luminoso',
@@ -838,9 +916,9 @@ export function createSeedState(): ShaletaState {
       ],
       participantBilling: {
         'p-aa-1': { participantId: 'p-aa-1', eventId: 'evt-arte-asana', userId: 'stu-anna', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 3500, paymentStatus: 'PARTIAL', paymentMethod: 'BIZUM_P2P' },
-        'p-aa-2': { participantId: 'p-aa-2', eventId: 'evt-arte-asana', userId: 'stu-clara', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 3500, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentMethod: 'CARD' },
+        'p-aa-2': { participantId: 'p-aa-2', eventId: 'evt-arte-asana', userId: 'stu-clara', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 3500, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentMethod: 'BANK_TRANSFER' },
         'p-aa-3': { participantId: 'p-aa-3', eventId: 'evt-arte-asana', userId: 'stu-laia', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 3500, paymentStatus: 'PARTIAL', paymentMethod: 'BIZUM_P2P' },
-        'p-aa-4': { participantId: 'p-aa-4', eventId: 'evt-arte-asana', userId: 'stu-elena', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 3500, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentMethod: 'APPLE_PAY' },
+        'p-aa-4': { participantId: 'p-aa-4', eventId: 'evt-arte-asana', userId: 'stu-elena', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 3500, refundedCents: 0, balanceDueCents: 0, paymentStatus: 'PAID', paymentMethod: 'CASH' },
         'p-aa-5': { participantId: 'p-aa-5', eventId: 'evt-arte-asana', userId: 'stu-sofia', agreedPriceCents: 5500, roomSupplementCents: 0, depositPaidCents: 2000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 3500, paymentStatus: 'PARTIAL', paymentMethod: 'BANK_TRANSFER' },
       },
       createdAt: plusDays(-12),
@@ -942,26 +1020,31 @@ export function createSeedState(): ShaletaState {
     return { ym: `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, year: d.getFullYear() };
   };
 
+  const activeMonthSummary = getActiveSessionsInMonth(sessions, settings.closures, ym);
+  const dynamicRoomCostCents = activeMonthSummary.count * settings.hourlyRoomCostCents;
+
   const financeEntries: FinanceEntry[] = [
     // Current month Shaleta
-    { id: 'fin-1', type: 'INCOME', module: 'SHALETA', category: 'CUOTAS_MENSUALES', accountingMonth: ym, accountingYear: currentYear, amountCents: 39000, paymentStatus: 'PAID', description: 'Cuotas Shaleta confirmadas (1d + 2d)', createdAt: now.toISOString() },
-    { id: 'fin-2', type: 'INCOME', module: 'SHALETA', category: 'CLASE_SUELTA', accountingMonth: ym, accountingYear: currentYear, amountCents: 6000, paymentStatus: 'PAID', description: '6 clases sueltas (10 €/u)', createdAt: now.toISOString() },
-    { id: 'fin-3', type: 'INCOME', module: 'SUNDAY_INDOOR', category: 'DOMINGOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 10000, paymentStatus: 'PAID', description: 'Domingo Restaurativo en Sala (5 pagadas)', createdAt: now.toISOString() },
-    { id: 'fin-4', type: 'INCOME', module: 'SUNDAY_GALLECS', category: 'DOMINGOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 12000, paymentStatus: 'PAID', description: 'Domingo en Gallecs (8 plazas)', createdAt: now.toISOString() },
-    { id: 'fin-5', type: 'INCOME', module: 'ARTE_Y_ASANA', category: 'TALLERES', accountingMonth: ym, accountingYear: currentYear, amountCents: 17000, paymentStatus: 'PAID', description: 'Señales y pagos Taller Arte y Asana', createdAt: now.toISOString() },
-    { id: 'fin-6', type: 'INCOME', module: 'PRIVATE', category: 'PRIVADOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 18000, paymentStatus: 'PAID', description: 'Clase privada grupo 4 amigas', createdAt: now.toISOString() },
-    { id: 'fin-7', type: 'EXPENSE', module: 'OVERHEAD', category: 'ALQUILER_SALA', accountingMonth: ym, accountingYear: currentYear, amountCents: 26000, paymentStatus: 'PAID', isRecurring: true, description: 'Alquiler mensual sala Shaleta (M/J)', createdAt: now.toISOString() },
+    { id: 'fin-1', type: 'INCOME', module: 'SHALETA', category: 'CUOTAS_MENSUALES', accountingMonth: ym, accountingYear: currentYear, amountCents: 39000, paymentStatus: 'PAID', paymentMethod: 'BIZUM_P2P', description: 'Cuotas Shaleta confirmadas (1d + 2d)', createdAt: now.toISOString() },
+    { id: 'fin-2', type: 'INCOME', module: 'SHALETA', category: 'CLASE_SUELTA', accountingMonth: ym, accountingYear: currentYear, amountCents: 6000, paymentStatus: 'PAID', paymentMethod: 'CASH', description: '6 clases sueltas (10 €/u)', createdAt: now.toISOString() },
+    { id: 'fin-3', type: 'INCOME', module: 'SUNDAY_INDOOR', category: 'DOMINGOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 10000, paymentStatus: 'PAID', paymentMethod: 'BIZUM_P2P', description: 'Domingo Restaurativo en Sala (5 pagadas)', createdAt: now.toISOString() },
+    { id: 'fin-4', type: 'INCOME', module: 'SUNDAY_GALLECS', category: 'DOMINGOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 12000, paymentStatus: 'PAID', paymentMethod: 'BIZUM_P2P', description: 'Domingo en Gallecs (8 plazas)', createdAt: now.toISOString() },
+    { id: 'fin-5', type: 'INCOME', module: 'ARTE_Y_ASANA', category: 'TALLERES', accountingMonth: ym, accountingYear: currentYear, amountCents: 17000, paymentStatus: 'PAID', paymentMethod: 'BANK_TRANSFER', description: 'Señales y pagos Taller Arte y Asana', createdAt: now.toISOString() },
+    { id: 'fin-6', type: 'INCOME', module: 'PRIVATE', category: 'PRIVADOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 18000, paymentStatus: 'PAID', paymentMethod: 'BANK_TRANSFER', description: 'Clase privada grupo 4 amigas', createdAt: now.toISOString() },
+    { id: 'fin-7', type: 'EXPENSE', module: 'OVERHEAD', category: 'ALQUILER_SALA', accountingMonth: ym, accountingYear: currentYear, amountCents: dynamicRoomCostCents, paymentStatus: 'PAID', isRecurring: true, sourceId: `auto-room-${ym}`, description: `Alquiler sala Shaleta (${activeMonthSummary.count} sesiones × 24 €/h)`, createdAt: now.toISOString() },
     { id: 'fin-8', type: 'EXPENSE', module: 'OVERHEAD', category: 'AUTONOMO', accountingMonth: ym, accountingYear: currentYear, amountCents: 19500, paymentStatus: 'PAID', isRecurring: true, description: 'Cuota autónomo y gestoría', createdAt: now.toISOString() },
-    { id: 'fin-9', type: 'EXPENSE', module: 'SUNDAY_INDOOR', category: 'COSTES_SALA', accountingMonth: ym, accountingYear: currentYear, amountCents: 5700, paymentStatus: 'PAID', description: 'Sala domingo + infusión bio', createdAt: now.toISOString() },
+    { id: 'fin-9', type: 'EXPENSE', module: 'SUNDAY_INDOOR', category: 'COSTES_SALA', accountingMonth: ym, accountingYear: currentYear, amountCents: 3600, paymentStatus: 'PAID', description: 'Sala domingo (24 €) + infusión bio', createdAt: now.toISOString() },
     { id: 'fin-10', type: 'EXPENSE', module: 'ARTE_Y_ASANA', category: 'MATERIALES', accountingMonth: ym, accountingYear: currentYear, amountCents: 11500, paymentStatus: 'PAID', description: 'Espacio y materiales Arte y Asana', createdAt: now.toISOString() },
     // Prior months for rich Annual P&L chart
     ...([1, 2, 3, 4, 5].flatMap((offset) => {
       const { ym: mKey, year: mYear } = prevMonthKey(offset);
       const rev = 86000 + (offset % 3) * 28000;
       const exp = 48000 + (offset % 2) * 9000;
+      const shaletaMethod = offset % 3 === 0 ? ('CASH' as const) : offset % 2 === 0 ? ('BANK_TRANSFER' as const) : ('BIZUM_P2P' as const);
+      const eventMethod = offset % 2 === 0 ? ('BIZUM_P2P' as const) : ('BANK_TRANSFER' as const);
       return [
-        { id: `fin-h-in-${offset}`, type: 'INCOME' as const, module: 'SHALETA' as const, category: 'HISTORICO', accountingMonth: mKey, accountingYear: mYear, amountCents: rev * 0.55, paymentStatus: 'PAID' as const, description: `Cuotas Shaleta ${mKey}`, createdAt: `${mKey}-15T10:00:00Z` },
-        { id: `fin-h-ev-${offset}`, type: 'INCOME' as const, module: (offset === 2 ? 'RETREAT' : 'SUNDAY_GALLECS') as FinanceEntry['module'], category: 'EVENTOS', accountingMonth: mKey, accountingYear: mYear, amountCents: rev * 0.45, paymentStatus: 'PAID' as const, description: offset === 2 ? `Retiro otoño ${mKey}` : `Domingos y talleres ${mKey}`, createdAt: `${mKey}-20T10:00:00Z` },
+        { id: `fin-h-in-${offset}`, type: 'INCOME' as const, module: 'SHALETA' as const, category: 'HISTORICO', accountingMonth: mKey, accountingYear: mYear, amountCents: Math.round(rev * 0.55), paymentStatus: 'PAID' as const, paymentMethod: shaletaMethod, description: `Cuotas Shaleta ${mKey}`, createdAt: `${mKey}-15T10:00:00Z` },
+        { id: `fin-h-ev-${offset}`, type: 'INCOME' as const, module: (offset === 2 ? 'RETREAT' : 'SUNDAY_GALLECS') as FinanceEntry['module'], category: 'EVENTOS', accountingMonth: mKey, accountingYear: mYear, amountCents: Math.round(rev * 0.45), paymentStatus: 'PAID' as const, paymentMethod: eventMethod, description: offset === 2 ? `Retiro otoño ${mKey}` : `Domingos y talleres ${mKey}`, createdAt: `${mKey}-20T10:00:00Z` },
         { id: `fin-h-ex-${offset}`, type: 'EXPENSE' as const, module: 'OVERHEAD' as const, category: 'GASTOS_MES', accountingMonth: mKey, accountingYear: mYear, amountCents: exp, paymentStatus: 'PAID' as const, isRecurring: true, description: `Gastos fijos y eventos ${mKey}`, createdAt: `${mKey}-25T10:00:00Z` },
       ];
     })),

@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   Home,
   Images,
@@ -18,7 +16,7 @@ import { useYogaAudio } from '../../audio/AudioContext';
 import { useAppState } from '../../context/AppStateContext';
 import { formatEur } from '../../domain/financeMath';
 import { formatHumanDateRange } from '../../domain/dateUtils';
-import { buildWhatsAppUrl, getMonthLabel } from '../../domain/quotaRules';
+import { buildWhatsAppUrl } from '../../domain/quotaRules';
 import { signInWithGoogle } from '../../firebase/auth';
 import type { EventKind, StudioEvent } from '../../types/domain';
 import { AudioPillButton } from '../../components/shell/AudioPillSheet';
@@ -28,29 +26,40 @@ import { ShaletaLogo } from '../../components/shell/ShaletaLogo';
 import type { CheckoutPayload } from '../../components/shell/HybridCheckoutSheet';
 import { PublicEventSheet } from '../../components/shared/EventDetailContent';
 import { GalleryBrowser } from '../../components/shared/GalleryBrowser';
+import { AnnualCalendarGrid } from '../../components/shared/AnnualCalendarGrid';
+
+const INTOLERANCE_OPTIONS = ['Gluten', 'Lactosa', 'Frutos secos', 'Vegetariana', 'Vegana'];
 
 interface VisitorAppProps {
   onCheckout: (payload: CheckoutPayload) => void;
   onOpenAccess: () => void;
+  initialEventId?: string | null;
 }
 
-export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess }) => {
+export const VisitorApp: React.FC<VisitorAppProps> = ({
+  onCheckout,
+  onOpenAccess,
+  initialEventId = null,
+}) => {
   const { t, lang, setLang, pick } = useI18n();
   const { playing, setSheetOpen } = useYogaAudio();
   const { state, setRole, submitPrivateInquiry, toast } = useAppState();
   const [activeTab, setActiveTab] = useState<'home' | 'agenda' | 'gallery' | 'studio'>('home');
   const [agendaFilter, setAgendaFilter] = useState<'ALL' | EventKind>('ALL');
   const [agendaView, setAgendaView] = useState<'list' | 'calendar'>('list');
-  const [calYm, setCalYm] = useState(() => new Date().toISOString().slice(0, 7));
+  const [calYear, setCalYear] = useState<number>(() => state.settings.calendarYear || new Date().getFullYear());
   const [selectedEvent, setSelectedEvent] = useState<StudioEvent | null>(null);
   const [openNormId, setOpenNormId] = useState<string>(state.settings.normativaSections[0]?.id ?? '');
   const [waitlistOpen, setWaitlistOpen] = useState(false);
-  const [wlPlan, setWlPlan] = useState('2 días/sem (50 €)');
+  const [wlPlanType, setWlPlanType] = useState<'PLAN_1_DAY' | 'PLAN_2_DAYS' | 'DROP_IN'>('PLAN_2_DAYS');
+  const [wlFixedDay, setWlFixedDay] = useState<'TUE' | 'THU'>('TUE');
   const [wlName, setWlName] = useState('');
+  const [wlEmail, setWlEmail] = useState('');
   const [wlPhone, setWlPhone] = useState('');
-  const [wlDay, setWlDay] = useState('Martes y Jueves');
+  const [wlIntolerances, setWlIntolerances] = useState<string[]>([]);
   const [wlInjury, setWlInjury] = useState('');
   const mainRef = useRef<HTMLElement>(null);
+  const handledEventRef = useRef<string | null>(null);
 
   const tabs = [
     { id: 'home', label: t.nav.visitor.home, icon: Home },
@@ -66,6 +75,19 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [activeTab]);
+
+  // Auto-open PublicEventSheet for Instagram deep links (/?event=<id>)
+  useEffect(() => {
+    if (!initialEventId || handledEventRef.current === initialEventId) return;
+    const match = state.events.find(
+      (e) => e.id === initialEventId && e.isPublic && e.status !== 'CANCELLED'
+    );
+    if (match) {
+      handledEventRef.current = initialEventId;
+      setActiveTab('agenda');
+      setSelectedEvent(match);
+    }
+  }, [initialEventId, state.events]);
 
   const handleSignIn = async () => {
     const res = await signInWithGoogle();
@@ -308,91 +330,21 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                   ))}
                 </div>
 
-                {agendaView === 'calendar' && (() => {
-                  const [y, m] = calYm.split('-').map(Number);
-                  const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7; // Mon=0..Sun=6
-                  const daysCount = new Date(y, m, 0).getDate();
-                  const pad = (n: number) => String(n).padStart(2, '0');
-                  const shiftMonth = (delta: number) => {
-                    const dt = new Date(y, m - 1 + delta, 1);
-                    setCalYm(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`);
-                  };
-                  const dotColor = (kind: EventKind) =>
-                    kind === 'RETREAT'
-                      ? 'bg-terracotta'
-                      : kind === 'ARTE_Y_ASANA'
-                        ? 'bg-ochre'
-                        : 'bg-eucalyptus';
-                  return (
-                    <div className="p-3.5 rounded-3xl bg-linen-ivory border border-sand shadow-card space-y-3">
-                      <div className="flex items-center justify-between">
-                        <button
-                          type="button"
-                          onClick={() => shiftMonth(-1)}
-                          aria-label="Mes anterior"
-                          className="w-8 h-8 rounded-full bg-travertine border border-sand flex items-center justify-center text-ink-earth active:scale-95"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <p className="font-serif text-[19px] text-ink-obsidian">
-                          {getMonthLabel(calYm, lang)}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => shiftMonth(1)}
-                          aria-label="Mes siguiente"
-                          className="w-8 h-8 rounded-full bg-travertine border border-sand flex items-center justify-center text-ink-earth active:scale-95"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-7 text-center text-[10px] font-semibold text-ink-stone">
-                        {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
-                          <span key={d} className="py-1">{d}</span>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-7 gap-1">
-                        {Array.from({ length: firstDow }).map((_, i) => (
-                          <span key={`empty-${i}`} />
-                        ))}
-                        {Array.from({ length: daysCount }).map((_, idx) => {
-                          const day = idx + 1;
-                          const dk = `${y}-${pad(m)}-${pad(day)}`;
-                          const dayEvents = filteredEvents.filter(
-                            (ev) => dk >= ev.startDate && dk <= ev.endDate
-                          );
-                          return (
-                            <button
-                              key={dk}
-                              type="button"
-                              disabled={dayEvents.length === 0}
-                              onClick={() => dayEvents[0] && setSelectedEvent(dayEvents[0])}
-                              className={`h-10 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] tabular-nums transition-all ${
-                                dayEvents.length > 0
-                                  ? 'bg-travertine border border-sand font-semibold text-ink-obsidian active:scale-95'
-                                  : 'text-ink-stone/70'
-                              }`}
-                            >
-                              <span>{day}</span>
-                              {dayEvents.length > 0 && (
-                                <span className="flex gap-0.5">
-                                  {dayEvents.slice(0, 3).map((ev) => (
-                                    <span key={ev.id} className={`w-1.5 h-1.5 rounded-full ${dotColor(ev.kind)}`} />
-                                  ))}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex flex-wrap justify-center gap-3 pt-1 border-t border-sand/60 text-[10px] text-ink-stone">
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-terracotta" />Retiros</span>
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-eucalyptus" />Domingos / Gallecs</span>
-                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-ochre" />Arte y Asana</span>
-                      </div>
-                    </div>
-                  );
-                })()}
+                {agendaView === 'calendar' && (
+                  <AnnualCalendarGrid
+                    year={calYear}
+                    onYearChange={setCalYear}
+                    closures={state.settings.closures}
+                    sessions={state.sessions}
+                    events={filteredEvents}
+                    editable={false}
+                    lang={lang}
+                    onSelectEvent={(eventId) => {
+                      const found = publicEvents.find((ev) => ev.id === eventId);
+                      if (found) setSelectedEvent(found);
+                    }}
+                  />
+                )}
 
                 {/* Event cards */}
                 <div className="space-y-3.5">
@@ -482,16 +434,15 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
                   <p className="text-[12px] text-ink-stone">{t.shaleta.scheduleNote}</p>
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { label: '1 día/sem', price: formatEur(state.settings.pricing.plan1DayCents), sub: '4 ses/mes', defaultDay: 'Solo Martes' },
-                      { label: '2 días/sem', price: formatEur(state.settings.pricing.plan2DaysCents), sub: '8 ses/mes', highlight: true, defaultDay: 'Martes y Jueves' },
-                      { label: 'Suelta', price: formatEur(state.settings.pricing.dropInCents), sub: '1 sesión', defaultDay: 'Clase suelta' },
+                      { label: '1 día/sem', price: formatEur(state.settings.pricing.plan1DayCents), sub: '4 ses/mes', planType: 'PLAN_1_DAY' as const },
+                      { label: '2 días/sem', price: formatEur(state.settings.pricing.plan2DaysCents), sub: '8 ses/mes', highlight: true, planType: 'PLAN_2_DAYS' as const },
+                      { label: 'Suelta', price: formatEur(state.settings.pricing.dropInCents), sub: '1 sesión', planType: 'DROP_IN' as const },
                     ].map((plan) => (
                       <button
                         key={plan.label}
                         type="button"
                         onClick={() => {
-                          setWlPlan(`${plan.label} (${plan.price})`);
-                          setWlDay(plan.defaultDay);
+                          setWlPlanType(plan.planType);
                           setWaitlistOpen(true);
                         }}
                         className={`p-3 rounded-2xl border text-center active:scale-95 transition-transform ${
@@ -653,24 +604,45 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
         open={waitlistOpen}
         onClose={() => setWaitlistOpen(false)}
         title="Solicitar plaza en Shaleta"
-        subtitle={`Tarifa seleccionada: ${wlPlan} · Martes y Jueves 20–21 h`}
+        subtitle="Martes y Jueves · 20:00–21:00 h · Espai Shaleta"
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!wlName.trim() || !wlPhone.trim()) return;
+            if (!wlName.trim() || !wlPhone.trim() || !wlEmail.trim()) {
+              toast('Completa nombre, correo y WhatsApp.', 'warning');
+              return;
+            }
+            const planLabel =
+              wlPlanType === 'PLAN_2_DAYS'
+                ? `2 días/sem (${formatEur(state.settings.pricing.plan2DaysCents)})`
+                : wlPlanType === 'PLAN_1_DAY'
+                  ? `1 día/sem (${formatEur(state.settings.pricing.plan1DayCents)})`
+                  : `Clase suelta (${formatEur(state.settings.pricing.dropInCents)})`;
+            const dayLabel =
+              wlPlanType === 'PLAN_2_DAYS'
+                ? 'Martes y Jueves'
+                : wlPlanType === 'PLAN_1_DAY'
+                  ? wlFixedDay === 'THU'
+                    ? 'Solo Jueves'
+                    : 'Solo Martes'
+                  : 'Clase suelta puntual';
             submitPrivateInquiry({
               serviceType: 'PRIVATE_CLASS',
               requesterName: wlName.trim(),
-              email: 'alumna@shaleta.es',
+              email: wlEmail.trim(),
               phoneE164: wlPhone.trim(),
-              preferredDates: wlDay,
+              preferredDates: dayLabel,
               estimatedPax: 1,
               locationPreference: 'Espai Shaleta (M/J 20–21h)',
-              message: `Solicitud plaza Shaleta · ${wlPlan} · Día: ${wlDay}${wlInjury.trim() ? ` · Lesiones: ${wlInjury.trim()}` : ''}`,
+              message: `Solicitud plaza Shaleta · ${planLabel} · Día fijo: ${dayLabel}${
+                wlIntolerances.length > 0 ? ` · Intolerancias: ${wlIntolerances.join(', ')}` : ''
+              }${wlInjury.trim() ? ` · Lesiones/adaptaciones: ${wlInjury.trim()}` : ''}`,
             });
             setWlName('');
+            setWlEmail('');
             setWlPhone('');
+            setWlIntolerances([]);
             setWlInjury('');
             setWaitlistOpen(false);
           }}
@@ -681,44 +653,151 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({ onCheckout, onOpenAccess
             type="text"
             value={wlName}
             onChange={(e) => setWlName(e.target.value)}
-            placeholder="Tu nombre completo *"
+            placeholder="Nombre completo *"
             className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
           />
-          <input
-            required
-            type="tel"
-            value={wlPhone}
-            onChange={(e) => setWlPhone(e.target.value)}
-            placeholder="Teléfono WhatsApp *"
-            className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
-          />
-          <select
-            value={wlDay}
-            onChange={(e) => setWlDay(e.target.value)}
-            className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
-          >
-            <option value="Martes y Jueves">Martes y Jueves (2 días/sem)</option>
-            <option value="Solo Martes">Solo Martes (1 día/sem)</option>
-            <option value="Solo Jueves">Solo Jueves (1 día/sem)</option>
-            <option value="Clase suelta">Clase suelta puntual (10 €)</option>
-          </select>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <input
+              required
+              type="email"
+              value={wlEmail}
+              onChange={(e) => setWlEmail(e.target.value)}
+              placeholder="Correo electrónico *"
+              className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
+            />
+            <input
+              required
+              type="tel"
+              value={wlPhone}
+              onChange={(e) => setWlPhone(e.target.value)}
+              placeholder="WhatsApp (+34...) *"
+              className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-ink-stone">Elige tu modalidad</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                ['PLAN_1_DAY', '1 día/sem'],
+                ['PLAN_2_DAYS', '2 días/sem'],
+                ['DROP_IN', 'Suelta'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setWlPlanType(id)}
+                  className={`py-2 rounded-xl border text-[11px] font-semibold ${
+                    wlPlanType === id
+                      ? 'bg-ink-obsidian text-linen-ivory border-ink-obsidian'
+                      : 'bg-linen-ivory border-sand text-ink-earth'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {wlPlanType === 'PLAN_1_DAY' && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold text-ink-stone">Elige tu día fijo</p>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['TUE', 'Martes fijo'],
+                  ['THU', 'Jueves fijo'],
+                ] as const).map(([d, label]) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setWlFixedDay(d)}
+                    className={`py-2 rounded-xl border text-[12px] font-semibold ${
+                      wlFixedDay === d
+                        ? 'bg-terracotta-soft border-terracotta/50 text-terracotta-dark'
+                        : 'bg-linen-ivory border-sand text-ink-earth'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {wlPlanType === 'PLAN_2_DAYS' && (
+            <p className="text-[11px] text-ink-earth bg-travertine border border-sand rounded-xl px-3 py-2">
+              Martes y Jueves · 20:00–21:00 h ({formatEur(state.settings.pricing.plan2DaysCents)}/mes)
+            </p>
+          )}
+
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-ink-stone">Intolerancias alimentarias (para talleres)</p>
+            <div className="flex flex-wrap gap-1.5">
+              {INTOLERANCE_OPTIONS.map((opt) => {
+                const active = wlIntolerances.includes(opt);
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() =>
+                      setWlIntolerances((curr) =>
+                        active ? curr.filter((x) => x !== opt) : [...curr, opt]
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-full text-[11px] border ${
+                      active
+                        ? 'bg-terracotta-soft border-terracotta/50 text-terracotta-dark font-semibold'
+                        : 'bg-linen-ivory border-sand text-ink-earth'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <input
             type="text"
             value={wlInjury}
             onChange={(e) => setWlInjury(e.target.value)}
-            placeholder="¿Alguna lesión o adaptación? (opcional)"
+            placeholder="Lesiones o adaptaciones (opcional)"
             className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
           />
+
           <button
             type="submit"
             className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold active:scale-[0.98]"
           >
             Enviar solicitud a Laura
           </button>
+
+          <div className="p-3 rounded-2xl bg-travertine/80 border border-sand text-center space-y-2">
+            <p className="text-[11px] text-ink-earth">
+              ¿Prefieres crear tu cuenta ahora para gestionar tus reservas y eventos directamente?
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setWaitlistOpen(false);
+                onOpenAccess();
+              }}
+              className="w-full py-2 rounded-full bg-ink-obsidian text-linen-ivory text-[11.5px] font-semibold active:scale-[0.98]"
+            >
+              Crear cuenta o iniciar sesión
+            </button>
+          </div>
+
           <a
             href={buildWhatsAppUrl(
               state.settings.whatsappContactE164,
-              `Hola Laura! Me gustaría solicitar plaza en Shaleta (${wlPlan}, ${wlDay}).`
+              `Hola Laura! Me gustaría solicitar plaza en Shaleta (${
+                wlPlanType === 'PLAN_2_DAYS'
+                  ? '2 días/sem · Martes y Jueves'
+                  : wlPlanType === 'PLAN_1_DAY'
+                    ? `1 día/sem · Solo ${wlFixedDay === 'THU' ? 'Jueves' : 'Martes'}`
+                    : 'Clase suelta'
+              }).`
             )}
             target="_blank"
             rel="noopener noreferrer"

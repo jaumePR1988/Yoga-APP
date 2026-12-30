@@ -1,8 +1,11 @@
 import type {
   EventExpense,
   FinanceEntry,
+  RegularSession,
   StudioEvent,
+  StudentRecord,
 } from '../types/domain';
+import { getActiveSessionsInMonth } from './annualCalendar';
 
 export interface EventFinancialAnalysis {
   fixedCostsCents: number;
@@ -364,4 +367,136 @@ export function aggregateFinanceEntries(
     realizedNetCents,
     byModule,
   };
+}
+
+export interface ShaletaMonthlyMetricsInput {
+  sessions: RegularSession[];
+  students: StudentRecord[];
+  financeEntries: FinanceEntry[];
+  closures: string[];
+  month: string; // YYYY-MM
+  hourlyRoomCostCents?: number; // default 2400
+  minHourlyProfitCents?: number; // default 4000
+}
+
+export interface ShaletaMonthlyMetrics {
+  activeSessionsCount: number;
+  totalHours: number;
+  dynamicRoomCostCents: number;
+  shaletaIncomeCents: number;
+  netProfitCents: number;
+  hourlyNetProfitCents: number;
+  belowMinHourlyThreshold: boolean;
+  activeShaletaStudentsCount: number;
+  avgStudentsPerClass: number;
+  shortfallCents: number;
+}
+
+export function calculateShaletaMonthlyMetrics({
+  sessions,
+  students,
+  financeEntries,
+  closures,
+  month,
+  hourlyRoomCostCents = 2400,
+  minHourlyProfitCents = 4000,
+}: ShaletaMonthlyMetricsInput): ShaletaMonthlyMetrics {
+  const { count: activeSessionsCount, totalHours, dates } = getActiveSessionsInMonth(
+    sessions,
+    closures,
+    month
+  );
+  const dynamicRoomCostCents = Math.round(totalHours * hourlyRoomCostCents);
+
+  const shaletaIncomeCents = financeEntries
+    .filter(
+      (e) =>
+        e.type === 'INCOME' &&
+        e.module === 'SHALETA' &&
+        e.accountingMonth === month
+    )
+    .reduce((sum, e) => sum + e.amountCents, 0);
+
+  const netProfitCents = shaletaIncomeCents - dynamicRoomCostCents;
+  const hourlyNetProfitCents = totalHours > 0 ? Math.round(netProfitCents / totalHours) : 0;
+  const belowMinHourlyThreshold =
+    totalHours > 0 ? hourlyNetProfitCents < minHourlyProfitCents : false;
+
+  const activeShaletaStudentsCount = students.filter(
+    (s) =>
+      s.active &&
+      s.role === 'STUDENT' &&
+      (s.plan === 'PLAN_1_DAY' || s.plan === 'PLAN_2_DAYS')
+  ).length;
+
+  const activeDateSet = new Set(dates);
+  const matchingSessions = sessions.filter((s) => activeDateSet.has(s.dateKey));
+  const avgStudentsPerClass =
+    matchingSessions.length > 0
+      ? Math.round(
+          (matchingSessions.reduce((sum, s) => sum + (s.occupiedCount || 0), 0) /
+            matchingSessions.length) *
+            10
+        ) / 10
+      : 0;
+
+  const shortfallCents =
+    totalHours > 0
+      ? Math.max(0, Math.round(totalHours * minHourlyProfitCents - netProfitCents))
+      : 0;
+
+  return {
+    activeSessionsCount,
+    totalHours,
+    dynamicRoomCostCents,
+    shaletaIncomeCents,
+    netProfitCents,
+    hourlyNetProfitCents,
+    belowMinHourlyThreshold,
+    activeShaletaStudentsCount,
+    avgStudentsPerClass,
+    shortfallCents,
+  };
+}
+
+export interface PaymentMethodBreakdown {
+  BIZUM_P2P: number;
+  CASH: number;
+  BANK_TRANSFER: number;
+  totalPaidIncomeCents: number;
+}
+
+export function aggregateIncomeByPaymentMethod(
+  entries: FinanceEntry[],
+  opts?: {
+    period?: 'MONTHLY' | 'ANNUAL';
+    month?: string; // YYYY-MM
+    year?: number;
+    module?: string; // 'ALL' or module name
+  }
+): PaymentMethodBreakdown {
+  const result: PaymentMethodBreakdown = {
+    BIZUM_P2P: 0,
+    CASH: 0,
+    BANK_TRANSFER: 0,
+    totalPaidIncomeCents: 0,
+  };
+
+  for (const e of entries) {
+    if (e.type !== 'INCOME' || e.paymentStatus !== 'PAID') continue;
+    if (opts?.module && opts.module !== 'ALL' && e.module !== opts.module) continue;
+    if (opts?.period === 'MONTHLY' && opts.month && e.accountingMonth !== opts.month) continue;
+    if (opts?.period === 'ANNUAL' && opts.year && e.accountingYear !== opts.year) continue;
+
+    result.totalPaidIncomeCents += e.amountCents;
+    if (e.paymentMethod === 'BIZUM_P2P') {
+      result.BIZUM_P2P += e.amountCents;
+    } else if (e.paymentMethod === 'CASH') {
+      result.CASH += e.amountCents;
+    } else if (e.paymentMethod === 'BANK_TRANSFER') {
+      result.BANK_TRANSFER += e.amountCents;
+    }
+  }
+
+  return result;
 }

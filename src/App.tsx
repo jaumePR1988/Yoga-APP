@@ -19,9 +19,18 @@ const StudentApp = lazy(() =>
 const CoachApp = lazy(() =>
   import('./views/coach/CoachApp').then((m) => ({ default: m.CoachApp }))
 );
+const CofounderArteView = lazy(() =>
+  import('./views/cofounder/CofounderArteView').then((m) => ({ default: m.CofounderArteView }))
+);
 const AdminApp = lazy(() =>
   import('./views/admin/AdminApp').then((m) => ({ default: m.AdminApp }))
 );
+
+function readInitialEventId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const param = new URLSearchParams(window.location.search).get('event');
+  return param && param.trim() ? param.trim() : null;
+}
 
 const RoleFallback: React.FC = () => (
   <div className="flex-1 flex items-center justify-center bg-transparent">
@@ -31,7 +40,10 @@ const RoleFallback: React.FC = () => (
 
 const ShaletaRoot: React.FC = () => {
   const { role, setRole } = useAppState();
-  const [entryScreen, setEntryScreen] = useState<'preloader' | 'access' | 'app'>('preloader');
+  const [initialEventId] = useState<string | null>(() => readInitialEventId());
+  const [entryScreen, setEntryScreen] = useState<'preloader' | 'access' | 'app'>(() =>
+    readInitialEventId() ? 'app' : 'preloader'
+  );
   const [checkoutPayload, setCheckoutPayload] = useState<CheckoutPayload | null>(null);
 
   const handleEnterRole = (selectedRole: AppRole) => {
@@ -50,12 +62,21 @@ const ShaletaRoot: React.FC = () => {
       <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
         <Suspense fallback={<RoleFallback />}>
           {role === 'VISITOR' && (
-            <VisitorApp onCheckout={setCheckoutPayload} onOpenAccess={handleOpenProfileAccess} />
+            <VisitorApp
+              onCheckout={setCheckoutPayload}
+              onOpenAccess={handleOpenProfileAccess}
+              initialEventId={initialEventId}
+            />
           )}
           {role === 'STUDENT' && (
-            <StudentApp onCheckout={setCheckoutPayload} onOpenAccess={handleOpenProfileAccess} />
+            <StudentApp
+              onCheckout={setCheckoutPayload}
+              onOpenAccess={handleOpenProfileAccess}
+              initialEventId={initialEventId}
+            />
           )}
           {role === 'COACH' && <CoachApp onOpenAccess={handleOpenProfileAccess} />}
+          {role === 'COFOUNDER' && <CofounderArteView onOpenAccess={handleOpenProfileAccess} />}
           {role === 'ADMIN' && <AdminApp onOpenAccess={handleOpenProfileAccess} />}
         </Suspense>
 

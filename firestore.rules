@@ -1,31 +1,37 @@
 rules_version = '2';
 
-// Assumed Data Model (Shaleta — Laura Griera):
-//   studioSettings/public              -> Public studio metadata, schedule, pricing, normativa (NO profit targets/IBAN)
-//   studioSettings/private             -> Admin-only finance defaults, Bizum phone, IBAN
-//   users/{userId}                     -> Minimal role/active identity (NO PII/plan/billing)
-//   usersPrivate/{userId}              -> PII, tariff plan, quotas, injuries, dietary notes, adminNotes
-//   regularSessions/{sessionId}        -> Tue/Thu 20-21h sessions (capacity 14, coachId)
+// Assumed Data Model (Shaleta — Laura Griera, v3):
+//   studioSettings/public              -> Public studio metadata, schedule, pricing, normativa, materialPdfUrl/ImageUrl, calendarYear (NO profit targets/IBAN)
+//   studioSettings/private             -> Admin-only finance defaults, room/profit thresholds, cofounderEmail, auto-reminder tracking, Bizum phone, IBAN
+//   users/{userId}                     -> Minimal role/active identity: STUDENT | COACH | COFOUNDER | ADMIN (NO PII/plan/billing)
+//   usersPrivate/{userId}              -> PII, tariff plan, requestedPlan/requestedDays, isAlternate (Admin-only), quotas, injuries, dietary notes, adminNotes
+//   regularSessions/{sessionId}        -> Tue/Thu 20-21h sessions (capacity 14, coachId, durationHours, extraMaterial, practiceNote)
 //   sessionBookings/{bookingId}        -> Strictly operational roster (NO billing, NO tariff, NO paymentReference)
 //   retreatHouses/{houseId}            -> Rural houses/masías catalog (Admin-only)
-//   events/{eventId}                   -> Unified catalog (NO profit targets, NO expenses, restricted location masked)
+//   events/{eventId}                   -> Unified catalog (NO profit targets, NO expenses, restricted location masked; cofounderAccessEnabled/Email/Name)
 //   eventPrivateDetails/{eventId}      -> Exact ENROLLED_ONLY location pin (Admin, assigned Coach, enrolled owner)
-//   eventFinances/{eventId}            -> Event expenses/room cost/profit targets (Admin-only)
-//   eventParticipants/{participantId}  -> Strictly operational roster (NO billing, NO phoneE164)
-//   eventParticipantBilling/{pid}      -> Deposits, balances, paymentStatus, phoneE164 (Admin or owner ONLY)
-//   paymentSubmissions/{referenceCode} -> Bizum/Transfer verification queue & gateway logs (keyed by referenceCode)
-//   financeEntries/{entryId}           -> Consolidated monthly/annual P&L ledger (Admin-only)
+//   eventFinances/{eventId}            -> Event expenses/room cost/profit targets (Admin, or Cofounder on shared ARTE_Y_ASANA events)
+//   eventParticipants/{participantId}  -> Strictly operational roster incl. INTERESTED & refundPending (NO billing, NO phoneE164)
+//   eventParticipantBilling/{pid}      -> Deposits, balances, paymentStatus, phoneE164 (Admin, owner, or Cofounder on shared ARTE_Y_ASANA events)
+//   paymentSubmissions/{referenceCode} -> Bizum P2P/Cash/Bank Transfer verification queue (keyed by referenceCode)
+//   financeEntries/{entryId}           -> Consolidated monthly/annual P&L ledger incl. paymentMethod (Admin-only)
 //   serviceInquiries/{inquiryId}       -> Private event & 1:1 yoga inquiries
 //   galleryItems/{itemId}              -> Curated studio photography
 //   notifications/{notifId}            -> Reminders, quorum alerts, coach group notices
 //   sundayVouchers/{voucherId}         -> Voucher credits issued on cancelled Sundays
 //
 // Access Matrix:
-//   isAdmin()   : single hardcoded verified email jpedragosar@gmail.com (email_verified == true)
-//   isCoach()   : users/{uid}.role == 'COACH' && active == true (ZERO PII/finance/billing/house access)
-//   isStudent() : users/{uid}.role == 'STUDENT' && active == true
-//   Public read : ONLY studioSettings/public, events (isPublic == true), galleryItems (published == true)
-//   Public create: ONLY serviceInquiries (strict hasOnly schema, status == 'NEW', no quotedAmountCents)
+//   isAdmin()     : single hardcoded verified email jpedragosar@gmail.com (email_verified == true)
+//   isCofounder() : users/{uid}.role == 'COFOUNDER' && active == true — STRICTLY scoped to ARTE_Y_ASANA events
+//                   where cofounderAccessEnabled == true (events, eventFinances, eventParticipants,
+//                   eventParticipantBilling, ARTE_Y_ASANA_* paymentSubmissions). Blocked from usersPrivate,
+//                   regularSessions, sessionBookings, retreatHouses, RETREAT/SUNDAY_* events, financeEntries,
+//                   studioSettings/private, serviceInquiries, and sundayVouchers (except own personal docs).
+//   isCoach()     : users/{uid}.role == 'COACH' && active == true (ZERO PII/finance/billing/house access)
+//   isStudent()   : users/{uid}.role == 'STUDENT' && active == true
+//   Payment Methods: restricted to BIZUM_P2P | CASH | BANK_TRANSFER across billing, submissions, and financeEntries
+//   Public read   : ONLY studioSettings/public, events (isPublic == true), galleryItems (published == true)
+//   Public create : ONLY serviceInquiries (strict hasOnly schema, status == 'NEW', no quotedAmountCents)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -50,6 +56,25 @@ service cloud.firestore {
 
     function userDoc(uid) {
       return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isCofounder() {
+      return isAuthenticated()
+        && userDocExists(request.auth.uid)
+        && userDoc(request.auth.uid).get('role', '') == 'COFOUNDER'
+        && userDoc(request.auth.uid).get('active', false) == true;
+    }
+
+    function isSharedArteEventData(data) {
+      return data.kind == 'ARTE_Y_ASANA'
+        && data.get('cofounderAccessEnabled', false) == true;
+    }
+
+    function isSharedArteEvent(eventId) {
+      return eventId is string
+        && eventId.size() > 0
+        && exists(/databases/$(database)/documents/events/$(eventId))
+        && isSharedArteEventData(get(/databases/$(database)/documents/events/$(eventId)).data);
     }
 
     function isCoach() {
@@ -104,10 +129,22 @@ service cloud.firestore {
         && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
     }
 
+    function isOptionalEmail(data, key) {
+      return !(key in data) || data[key] == '' || isValidEmail(data[key]);
+    }
+
     function isValidUrl(url) {
       return url is string
         && url.size() <= 1024
         && (url.matches("^https://.*") || url.matches("^/[^/].*"));
+    }
+
+    function isOptionalUrl(data, key) {
+      return !(key in data) || data[key] == '' || isValidUrl(data[key]);
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['BIZUM_P2P', 'CASH', 'BANK_TRANSFER'];
     }
 
     function isValidPaymentStatus(st) {
@@ -173,7 +210,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'studioName', 'founderName', 'tagline', 'pricing', 'regularSchedule',
           'whatsappContactE164', 'studioLocation', 'closures',
-          'normativaSections', 'updatedAt'
+          'normativaSections', 'materialPdfUrl', 'materialImageUrl', 'calendarYear',
+          'updatedAt'
         ])
         && data.id == 'public'
         && isValidString(data.studioName, 100)
@@ -185,6 +223,9 @@ service cloud.firestore {
         && (!( 'studioLocation' in data ) || isValidLocationMap(data.studioLocation))
         && isOptionalList(data, 'closures', 100)
         && isOptionalList(data, 'normativaSections', 30)
+        && isOptionalUrl(data, 'materialPdfUrl')
+        && isOptionalUrl(data, 'materialImageUrl')
+        && isOptionalInt(data, 'calendarYear', 2020, 2100)
         && isOptionalString(data, 'updatedAt', 64);
     }
 
@@ -193,12 +234,17 @@ service cloud.firestore {
         && data.keys().hasAll(['id', 'studioName', 'founderName'])
         && data.keys().hasOnly([
           'id', 'studioName', 'founderName', 'defaultRetreatMinProfitCents',
-          'bizumPhone', 'bankIban', 'bankHolder', 'updatedAt'
+          'hourlyRoomCostCents', 'minHourlyProfitCents', 'cofounderEmail',
+          'lastAutoReminderMonth', 'bizumPhone', 'bankIban', 'bankHolder', 'updatedAt'
         ])
         && data.id == 'private'
         && isValidString(data.studioName, 100)
         && isValidString(data.founderName, 100)
         && isOptionalInt(data, 'defaultRetreatMinProfitCents', 0, 10000000)
+        && isOptionalInt(data, 'hourlyRoomCostCents', 0, 500000)
+        && isOptionalInt(data, 'minHourlyProfitCents', 0, 1000000)
+        && isOptionalEmail(data, 'cofounderEmail')
+        && isOptionalString(data, 'lastAutoReminderMonth', 16)
         && isOptionalString(data, 'bizumPhone', 32)
         && isOptionalString(data, 'bankIban', 64)
         && isOptionalString(data, 'bankHolder', 120)
@@ -211,7 +257,7 @@ service cloud.firestore {
         && data.uid == userId
         && isValidString(data.uid, 128)
         && isValidString(data.fullName, 120)
-        && data.role in ['STUDENT', 'COACH', 'ADMIN']
+        && data.role in ['STUDENT', 'COACH', 'COFOUNDER', 'ADMIN']
         && isOptionalBool(data, 'active')
         && isOptionalString(data, 'createdAt', 64);
     }
@@ -220,6 +266,7 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'fullName', 'email'])
         && data.keys().hasOnly([
           'ownerId', 'fullName', 'email', 'phoneE164', 'plan', 'assignedDays',
+          'requestedPlan', 'requestedDays', 'isAlternate',
           'monthlyPriceCents', 'monthlyPaymentStatus', 'monthlyPaymentMonth',
           'sessionsUsedByWeekday', 'bookedSessionIds', 'extraDropInSessionIds',
           'pendingChange', 'injuries', 'medicalNotes', 'dietaryIntolerances',
@@ -231,6 +278,11 @@ service cloud.firestore {
         && isOptionalString(data, 'phoneE164', 32)
         && (!( 'plan' in data ) || data.plan in ['NONE', 'PLAN_1_DAY', 'PLAN_2_DAYS', 'DROP_IN'])
         && isOptionalList(data, 'assignedDays', 2)
+        && (!( 'assignedDays' in data ) || data.assignedDays.size() == 0 || data.assignedDays.hasOnly(['TUE', 'THU']))
+        && (!( 'requestedPlan' in data ) || data.requestedPlan in ['NONE', 'PLAN_1_DAY', 'PLAN_2_DAYS', 'DROP_IN'])
+        && isOptionalList(data, 'requestedDays', 2)
+        && (!( 'requestedDays' in data ) || data.requestedDays.size() == 0 || data.requestedDays.hasOnly(['TUE', 'THU']))
+        && isOptionalBool(data, 'isAlternate')
         && isOptionalInt(data, 'monthlyPriceCents', 0, 1000000)
         && (!( 'monthlyPaymentStatus' in data ) || isValidPaymentStatus(data.monthlyPaymentStatus))
         && isOptionalString(data, 'monthlyPaymentMonth', 16)
@@ -260,8 +312,9 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'dateKey', 'capacity', 'status'])
         && data.keys().hasOnly([
           'id', 'dateKey', 'billingMonth', 'dayOfWeek', 'startTime', 'endTime',
-          'coachId', 'coachName', 'capacity', 'occupiedCount', 'confirmedCount',
-          'pendingVerificationCount', 'status', 'notes'
+          'durationHours', 'coachId', 'coachName', 'capacity', 'occupiedCount',
+          'confirmedCount', 'pendingVerificationCount', 'status', 'notes',
+          'practiceNote', 'extraMaterial'
         ])
         && data.id == sessionId
         && isValidString(data.dateKey, 20)
@@ -269,6 +322,7 @@ service cloud.firestore {
         && (!( 'dayOfWeek' in data ) || data.dayOfWeek in ['TUE', 'THU'])
         && isOptionalString(data, 'startTime', 16)
         && isOptionalString(data, 'endTime', 16)
+        && (!( 'durationHours' in data ) || (data.durationHours is number && data.durationHours >= 0.25 && data.durationHours <= 12))
         && isOptionalString(data, 'coachId', 128)
         && isOptionalString(data, 'coachName', 120)
         && data.capacity is int && data.capacity >= 1 && data.capacity <= 30
@@ -276,7 +330,9 @@ service cloud.firestore {
         && isOptionalInt(data, 'confirmedCount', 0, 50)
         && isOptionalInt(data, 'pendingVerificationCount', 0, 50)
         && data.status in ['SCHEDULED', 'COMPLETED', 'CANCELLED_HOLIDAY', 'CANCELLED_STUDIO']
-        && isOptionalString(data, 'notes', 500);
+        && isOptionalString(data, 'notes', 500)
+        && isOptionalString(data, 'practiceNote', 2000)
+        && isOptionalList(data, 'extraMaterial', 20);
     }
 
     // Strictly ZERO billing, tariff, or paymentReference fields
@@ -333,6 +389,7 @@ service cloud.firestore {
           'occupiedCount', 'confirmedCount', 'pendingVerificationCount',
           'priceCents', 'depositCents', 'organizersCount', 'location',
           'locationVisibility', 'canvaAsset', 'assignedCoachIds', 'coachNames',
+          'cofounderAccessEnabled', 'cofounderEmail', 'cofounderName',
           'rainAlertTriggered', 'cancellationPolicy', 'rooms', 'scheduleItems', 'createdAt'
         ])
         && data.id == eventId
@@ -371,6 +428,9 @@ service cloud.firestore {
         ))
         && isOptionalList(data, 'assignedCoachIds', 20)
         && isOptionalList(data, 'coachNames', 20)
+        && isOptionalBool(data, 'cofounderAccessEnabled')
+        && isOptionalEmail(data, 'cofounderEmail')
+        && isOptionalString(data, 'cofounderName', 120)
         && isOptionalBool(data, 'rainAlertTriggered')
         && (!( 'cancellationPolicy' in data ) || data.cancellationPolicy in ['NO_CANCELLATION', 'NON_REFUNDABLE_DEPOSIT', 'CUSTOM'])
         && isOptionalList(data, 'rooms', 50)
@@ -413,14 +473,14 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'eventId', 'userId', 'fullName', 'rosterStatus',
           'hasInjuryAlert', 'injurySafetyNote', 'dietaryIntolerances',
-          'dietaryNotes', 'roomId', 'checkedIn', 'transferredFromName',
-          'transferCount', 'createdAt'
+          'dietaryNotes', 'roomId', 'checkedIn', 'refundPending',
+          'transferredFromName', 'transferCount', 'createdAt'
         ])
         && data.id == participantId
         && isValidString(data.eventId, 128)
         && isOptionalString(data, 'userId', 128)
         && isValidString(data.fullName, 120)
-        && data.rosterStatus in ['CONFIRMED', 'PENDING_VERIFICATION', 'ABSENCE_NO_REFUND', 'TRANSFERRED_OUT', 'CANCELLED']
+        && data.rosterStatus in ['INTERESTED', 'CONFIRMED', 'PENDING_VERIFICATION', 'ABSENCE_NO_REFUND', 'TRANSFERRED_OUT', 'CANCELLED']
         && isOptionalBool(data, 'hasInjuryAlert')
         && isOptionalString(data, 'injurySafetyNote', 500)
         && isOptionalList(data, 'dietaryIntolerances', 10)
@@ -428,6 +488,7 @@ service cloud.firestore {
         && isOptionalString(data, 'dietaryNotes', 1000)
         && isOptionalString(data, 'roomId', 128)
         && isOptionalBool(data, 'checkedIn')
+        && isOptionalBool(data, 'refundPending')
         && isOptionalString(data, 'transferredFromName', 120)
         && isOptionalInt(data, 'transferCount', 0, 5)
         && isOptionalString(data, 'createdAt', 64);
@@ -454,7 +515,7 @@ service cloud.firestore {
         && isOptionalInt(data, 'refundedCents', 0, 5000000)
         && isOptionalInt(data, 'balanceDueCents', 0, 5000000)
         && (!( 'paymentTrack' in data ) || data.paymentTrack in ['MANUAL_ASSISTED', 'GATEWAY'])
-        && (!( 'paymentMethod' in data ) || data.paymentMethod in ['BIZUM_P2P', 'BANK_TRANSFER', 'BIZUM_ECOMMERCE', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY', 'CASH'])
+        && (!( 'paymentMethod' in data ) || isValidPaymentMethod(data.paymentMethod))
         && isOptionalString(data, 'paymentReference', 80)
         && isOptionalString(data, 'balanceReminderSentAt', 64)
         && isOptionalBool(data, 'transferredOut');
@@ -485,7 +546,7 @@ service cloud.firestore {
         && isOptionalString(data, 'accountingMonth', 16)
         && data.amountCents is int && data.amountCents > 0 && data.amountCents <= 5000000
         && (!( 'track' in data ) || data.track in ['MANUAL_ASSISTED', 'GATEWAY'])
-        && (!( 'method' in data ) || data.method in ['BIZUM_P2P', 'BANK_TRANSFER', 'BIZUM_ECOMMERCE', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY', 'CASH'])
+        && (!( 'method' in data ) || isValidPaymentMethod(data.method))
         && data.status in ['PENDING_VERIFICATION', 'VERIFIED_PAID', 'REJECTED', 'REFUNDED', 'CREDIT_ISSUED']
         && isOptionalBool(data, 'whatsappReceiptSent')
         && isOptionalString(data, 'gatewayTxId', 120)
@@ -497,7 +558,8 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'type', 'module', 'accountingMonth', 'amountCents'])
         && data.keys().hasOnly([
           'id', 'type', 'module', 'category', 'accountingMonth', 'accountingYear',
-          'amountCents', 'paymentStatus', 'isRecurring', 'description', 'sourceId', 'createdAt'
+          'amountCents', 'paymentStatus', 'paymentMethod', 'isRecurring',
+          'description', 'sourceId', 'createdAt'
         ])
         && data.id == entryId
         && data.type in ['INCOME', 'EXPENSE']
@@ -507,6 +569,7 @@ service cloud.firestore {
         && isOptionalInt(data, 'accountingYear', 2020, 2100)
         && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 100000000
         && (!( 'paymentStatus' in data ) || data.paymentStatus in ['PAID', 'PENDING'])
+        && (!( 'paymentMethod' in data ) || isValidPaymentMethod(data.paymentMethod))
         && isOptionalBool(data, 'isRecurring')
         && isOptionalString(data, 'description', 400)
         && isOptionalString(data, 'sourceId', 128)
@@ -614,7 +677,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 3. Private PII, Tariff, Quotas & Health Notes (STRICTLY blocked for COACH)
+    // 3. Private PII, Tariff, Quotas & Health Notes (STRICTLY blocked for COACH and COFOUNDER)
     match /usersPrivate/{userId} {
       allow get: if isAdmin() || isOwner(userId);
       allow list: if isAdmin();
@@ -623,6 +686,7 @@ service cloud.firestore {
             || (isOwner(userId)
                 && request.resource.data.get('plan', 'NONE') == 'NONE'
                 && request.resource.data.get('assignedDays', []).size() == 0
+                && request.resource.data.get('isAlternate', false) == false
                 && request.resource.data.get('monthlyPriceCents', 0) == 0
                 && request.resource.data.get('monthlyPaymentStatus', 'UPCOMING') == 'UPCOMING'
                 && request.resource.data.get('monthlyPaymentMonth', '') == ''
@@ -638,7 +702,8 @@ service cloud.firestore {
             || (isOwner(userId)
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                   'fullName', 'phoneE164', 'injuries', 'medicalNotes',
-                  'dietaryIntolerances', 'dietaryNotes', 'pendingChange', 'updatedAt'
+                  'dietaryIntolerances', 'dietaryNotes', 'pendingChange',
+                  'requestedPlan', 'requestedDays', 'updatedAt'
                 ])
                 && (request.resource.data.get('pendingChange', null) == null
                     || !('adminOverride' in request.resource.data.pendingChange)
@@ -697,8 +762,19 @@ service cloud.firestore {
       allow get, list: if isAdmin()
         || resource.data.isPublic == true
         || (isAuthenticated() && resource.data.get('ownerId', '') == request.auth.uid)
-        || (isCoach() && request.auth.uid in resource.data.get('assignedCoachIds', []));
-      allow create, update: if isAdmin() && isValidEvent(request.resource.data, eventId);
+        || (isCoach() && request.auth.uid in resource.data.get('assignedCoachIds', []))
+        || (isCofounder() && isSharedArteEventData(resource.data));
+      allow create: if isValidEvent(request.resource.data, eventId)
+        && (isAdmin()
+            || (isCofounder()
+                && isSharedArteEventData(request.resource.data)
+                && (!('ownerId' in request.resource.data) || request.resource.data.ownerId == request.auth.uid)));
+      allow update: if isValidEvent(request.resource.data, eventId)
+        && (isAdmin()
+            || (isCofounder()
+                && isSharedArteEventData(resource.data)
+                && isSharedArteEventData(request.resource.data)
+                && areImmutableFieldsUnchanged(['id', 'kind', 'cofounderAccessEnabled', 'ownerId', 'createdAt'])));
       allow delete: if isAdmin();
     }
 
@@ -716,26 +792,33 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 9. Event Finances (STRICTLY Admin-only)
+    // 9. Event Finances (Admin-only, except Cofounder on shared ARTE_Y_ASANA events; delete remains Admin-only)
     match /eventFinances/{eventId} {
-      allow read, delete: if isAdmin();
-      allow create, update: if isAdmin() && isValidEventFinance(request.resource.data, eventId);
+      allow read: if isAdmin()
+        || (isCofounder() && isSharedArteEvent(eventId));
+      allow create, update: if isValidEventFinance(request.resource.data, eventId)
+        && (isAdmin()
+            || (isCofounder() && isSharedArteEvent(eventId)));
+      allow delete: if isAdmin();
     }
 
     // 10. Operational Event Participants (NO billing, NO phoneE164, NO transferRequest PII)
     match /eventParticipants/{participantId} {
       allow get, list: if isAdmin()
         || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid)
+        || (isCofounder() && isSharedArteEvent(resource.data.eventId))
         || (isCoach()
             && exists(/databases/$(database)/documents/events/$(resource.data.eventId))
             && request.auth.uid in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.get('assignedCoachIds', []));
       allow create: if isValidEventParticipant(request.resource.data, participantId)
         && (isAdmin()
+            || (isCofounder() && isSharedArteEvent(request.resource.data.eventId))
             || (isAuthenticated()
                 && request.resource.data.get('userId', '') == request.auth.uid
                 && participantId == request.resource.data.eventId + '_' + request.auth.uid
                 && request.resource.data.rosterStatus == 'PENDING_VERIFICATION'
                 && request.resource.data.get('checkedIn', false) == false
+                && request.resource.data.get('refundPending', false) == false
                 && request.resource.data.get('transferCount', 0) == 0
                 && !('roomId' in request.resource.data)
                 && !('transferredFromName' in request.resource.data)
@@ -745,6 +828,7 @@ service cloud.firestore {
       allow update: if isValidEventParticipant(request.resource.data, participantId)
         && areImmutableFieldsUnchanged(['id', 'eventId', 'userId'])
         && (isAdmin()
+            || (isCofounder() && isSharedArteEvent(resource.data.eventId))
             || (isCoach()
                 && resource.data.rosterStatus == 'CONFIRMED'
                 && exists(/databases/$(database)/documents/events/$(resource.data.eventId))
@@ -758,13 +842,23 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 11. Event Participant Billing, Phone & Transfer Requests (Admin + Owner ONLY — 100% blocked for COACH)
+    // 11. Event Participant Billing, Phone & Transfer Requests (Admin + Owner + shared ARTE_Y_ASANA Cofounder ONLY — 100% blocked for COACH)
     match /eventParticipantBilling/{participantId} {
       allow get, list: if isAdmin()
-        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid);
-      allow create: if isAdmin() && isValidEventParticipantBilling(request.resource.data, participantId);
-      allow update: if isValidEventParticipantBilling(request.resource.data, participantId)
+        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid)
+        || (isCofounder() && isSharedArteEvent(resource.data.eventId));
+      allow create: if isValidEventParticipantBilling(request.resource.data, participantId)
         && (isAdmin()
+            || (isCofounder()
+                && isSharedArteEvent(request.resource.data.eventId)
+                && (!exists(/databases/$(database)/documents/eventParticipants/$(participantId))
+                    || get(/databases/$(database)/documents/eventParticipants/$(participantId)).data.eventId == request.resource.data.eventId)));
+      allow update: if isValidEventParticipantBilling(request.resource.data, participantId)
+        && areImmutableFieldsUnchanged(['participantId', 'eventId'])
+        && (isAdmin()
+            || (isCofounder()
+                && isSharedArteEvent(resource.data.eventId)
+                && areImmutableFieldsUnchanged(['userId']))
             || (isAuthenticated()
                 && resource.data.get('userId', '') == request.auth.uid
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['transferRequest'])
@@ -773,24 +867,35 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 12. Hybrid Payment Submissions (keyed by referenceCode; Admin + Owner ONLY)
+    // 12. Payment Submissions (keyed by referenceCode; Admin + Owner + shared ARTE_Y_ASANA Cofounder ONLY)
     match /paymentSubmissions/{submissionId} {
       allow get, list: if isAdmin()
-        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid);
+        || (isAuthenticated() && resource.data.get('userId', '') == request.auth.uid)
+        || (isCofounder()
+            && resource.data.get('targetType', '') in ['ARTE_Y_ASANA_DEPOSIT', 'ARTE_Y_ASANA_BALANCE']
+            && isSharedArteEvent(resource.data.get('targetId', '')));
       allow create: if isValidPaymentSubmission(request.resource.data, submissionId)
         && (isAdmin()
             || (isAuthenticated()
                 && request.resource.data.get('userId', '') == request.auth.uid
                 && request.resource.data.status == 'PENDING_VERIFICATION'
                 && request.resource.data.get('track', 'MANUAL_ASSISTED') == 'MANUAL_ASSISTED'
-                && request.resource.data.get('method', 'BIZUM_P2P') in ['BIZUM_P2P', 'BANK_TRANSFER', 'CASH']
+                && isValidPaymentMethod(request.resource.data.get('method', 'BIZUM_P2P'))
                 && request.resource.data.get('whatsappReceiptSent', false) == false
                 && !('verifiedAt' in request.resource.data)
                 && !('gatewayTxId' in request.resource.data)
                 && (!('participantId' in request.resource.data)
                     || (exists(/databases/$(database)/documents/eventParticipants/$(request.resource.data.participantId))
                         && get(/databases/$(database)/documents/eventParticipants/$(request.resource.data.participantId)).data.get('userId', '') == request.auth.uid))));
-      allow update: if isAdmin() && isValidPaymentSubmission(request.resource.data, submissionId);
+      allow update: if isValidPaymentSubmission(request.resource.data, submissionId)
+        && (isAdmin()
+            || (isCofounder()
+                && resource.data.get('targetType', '') in ['ARTE_Y_ASANA_DEPOSIT', 'ARTE_Y_ASANA_BALANCE']
+                && isSharedArteEvent(resource.data.get('targetId', ''))
+                && areImmutableFieldsUnchanged([
+                  'id', 'referenceCode', 'userId', 'targetType', 'targetId',
+                  'participantId', 'amountCents', 'track', 'gatewayTxId', 'createdAt'
+                ])));
       allow delete: if isAdmin();
     }
 

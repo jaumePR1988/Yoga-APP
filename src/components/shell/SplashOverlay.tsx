@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ChevronDown,
   ChevronRight,
   Compass,
   Crown,
+  Eye,
+  EyeOff,
   Flower2,
+  Loader2,
   Lock,
+  Palette,
   Sparkles,
   UserCheck,
   Volume2,
@@ -14,8 +19,10 @@ import {
 import { useI18n } from '../../i18n/I18nContext';
 import { useYogaAudio } from '../../audio/AudioContext';
 import { useAppState } from '../../context/AppStateContext';
-import { signInWithGoogle } from '../../firebase/auth';
-import type { AppRole } from '../../types/domain';
+import { resetUserPassword, signInWithGoogle } from '../../firebase/auth';
+import { fetchUserRoleAndProfile } from '../../firebase/firestoreRepo';
+import { ADMIN_EMAIL } from '../../firebase/client';
+import type { AppRole, Weekday } from '../../types/domain';
 import { ShaletaLogo } from './ShaletaLogo';
 
 interface SplashOverlayProps {
@@ -25,18 +32,60 @@ interface SplashOverlayProps {
 
 const ADMIN_DEMO_PIN = '2027';
 
+const INTOLERANCE_CHIPS = [
+  'Gluten',
+  'Lactosa',
+  'Frutos secos',
+  'Vegetariana',
+  'Vegana',
+  'Marisco',
+  'Huevo',
+] as const;
+
+type ShaletaChoice = 'PLAN_1_TUE' | 'PLAN_1_THU' | 'PLAN_2_DAYS';
+
 export const SplashOverlay: React.FC<SplashOverlayProps> = ({
   initialPhase = 'preloader',
   onEnterRole,
 }) => {
   const { lang, setLang, t } = useI18n();
   const { playing, startWithPreset, togglePlay } = useYogaAudio();
-  const { authUser, toast } = useAppState();
+  const {
+    authUser,
+    toast,
+    switchDemoStudent,
+    loginUserAccount,
+    registerUserAccount,
+  } = useAppState();
 
   const [phase, setPhase] = useState<'preloader' | 'access'>(initialPhase);
   const [musicEnabled, setMusicEnabled] = useState(true);
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authFeedback, setAuthFeedback] = useState<string | null>(null);
   const [externalAuthUrl, setExternalAuthUrl] = useState<string | null>(null);
+  const [demoOpen, setDemoOpen] = useState(false);
+
+  // Login form state
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPw, setShowLoginPw] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+
+  // Register form state
+  const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [showRegPw, setShowRegPw] = useState(false);
+  const [regPhone, setRegPhone] = useState('');
+  const [regIntolerances, setRegIntolerances] = useState<string[]>([]);
+  const [regDietaryNotes, setRegDietaryNotes] = useState('');
+  const [regInjuries, setRegInjuries] = useState('');
+  const [regWantsShaleta, setRegWantsShaleta] = useState(false);
+  const [regShaletaChoice, setRegShaletaChoice] = useState<ShaletaChoice>('PLAN_1_TUE');
+
+  // Admin PIN modal state
   const [adminPinOpen, setAdminPinOpen] = useState(false);
   const [adminPin, setAdminPin] = useState('');
   const [adminPinError, setAdminPinError] = useState(false);
@@ -58,14 +107,126 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     onEnterRole(selectedRole);
   };
 
-  const handleSelectProfile = async (selectedRole: AppRole) => {
-    if (selectedRole === 'ADMIN') {
-      setAdminPin('');
-      setAdminPinError(false);
-      setAdminPinOpen(true);
-      return;
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthFeedback(null);
+    setAuthLoading(true);
+    try {
+      const res = await loginUserAccount(loginEmail, loginPassword);
+      if (res.ok && res.role) {
+        await enterRoleWithAudio(res.role);
+      } else {
+        setAuthError(res.error || (lang === 'ca' ? 'No s’ha pogut iniciar sessió.' : 'No se pudo iniciar sesión.'));
+      }
+    } finally {
+      setAuthLoading(false);
     }
-    await enterRoleWithAudio(selectedRole);
+  };
+
+  const handleForgotPassword = async () => {
+    setAuthError(null);
+    setAuthFeedback(null);
+    setResetLoading(true);
+    try {
+      const res = await resetUserPassword(loginEmail);
+      if (res.ok) {
+        setAuthFeedback(res.message);
+        toast(res.message, 'success');
+      } else {
+        setAuthError(res.message);
+      }
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const toggleIntolerance = (chip: string) => {
+    setRegIntolerances((prev) =>
+      prev.includes(chip) ? prev.filter((item) => item !== chip) : [...prev, chip]
+    );
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthFeedback(null);
+    setAuthLoading(true);
+    try {
+      const requestedPlan: 'PLAN_1_DAY' | 'PLAN_2_DAYS' | undefined = regWantsShaleta
+        ? regShaletaChoice === 'PLAN_2_DAYS'
+          ? 'PLAN_2_DAYS'
+          : 'PLAN_1_DAY'
+        : undefined;
+      const requestedDay: Weekday | undefined = regWantsShaleta
+        ? regShaletaChoice === 'PLAN_1_THU'
+          ? 'THU'
+          : 'TUE'
+        : undefined;
+
+      const res = await registerUserAccount({
+        fullName: regName,
+        email: regEmail,
+        password: regPassword,
+        phoneE164: regPhone,
+        dietaryIntolerances: regIntolerances,
+        dietaryNotes: regDietaryNotes,
+        injuries: regInjuries,
+        medicalNotes: '',
+        wantsShaleta: regWantsShaleta,
+        requestedPlan,
+        requestedDay,
+      });
+      if (res.ok) {
+        await enterRoleWithAudio(res.role);
+      } else {
+        setAuthError(res.error || (lang === 'ca' ? 'No s’ha pogut crear el compte.' : 'No se pudo crear la cuenta.'));
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthFeedback(null);
+    setAuthLoading(true);
+    try {
+      const res = await signInWithGoogle();
+      if (res.needsExternalBrowser && res.standaloneUrl) {
+        setExternalAuthUrl(res.standaloneUrl);
+        toast(res.errorMessage || t.common.openInBrowser, 'warning');
+      } else if (res.user) {
+        setExternalAuthUrl(null);
+        let targetRole: AppRole = 'STUDENT';
+        if (res.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+          targetRole = 'ADMIN';
+        } else {
+          try {
+            const fetched = await fetchUserRoleAndProfile(res.user.uid);
+            if (fetched) {
+              targetRole = fetched.role;
+              if (fetched.profile && (fetched.role === 'STUDENT' || fetched.role === 'COFOUNDER')) {
+                switchDemoStudent(fetched.profile.id);
+              }
+            }
+          } catch {
+            targetRole = 'STUDENT';
+          }
+        }
+        toast(
+          lang === 'ca'
+            ? `Benvinguda, ${res.user.displayName || 'Shaleta'}`
+            : `Bienvenida, ${res.user.displayName || 'Shaleta'}`,
+          'success'
+        );
+        await enterRoleWithAudio(targetRole);
+      } else if (res.errorMessage) {
+        toast(res.errorMessage, 'alert');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const handleAdminPinSubmit = async (e: React.FormEvent) => {
@@ -79,73 +240,68 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setAuthLoading(true);
-    try {
-      const res = await signInWithGoogle();
-      if (res.needsExternalBrowser && res.standaloneUrl) {
-        setExternalAuthUrl(res.standaloneUrl);
-        toast(res.errorMessage || t.common.openInBrowser, 'warning');
-      } else if (res.user) {
-        setExternalAuthUrl(null);
-        if (musicEnabled && !playing) {
-          await startWithPreset('rain');
-        }
-        toast(
-          lang === 'ca'
-            ? `Benvinguda, ${res.user.displayName || 'Shaleta'}`
-            : `Bienvenida, ${res.user.displayName || 'Shaleta'}`,
-          'success'
-        );
-        const isLaura = res.user.email === 'jpedragosar@gmail.com';
-        onEnterRole(isLaura ? 'ADMIN' : 'STUDENT');
-      } else if (res.errorMessage) {
-        toast(res.errorMessage, 'alert');
-      }
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const profileCards: {
-    role: AppRole;
+  const demoRows: {
+    id: string;
     title: string;
-    subtitle: string;
     badge: string;
     icon: React.FC<{ className?: string; strokeWidth?: number }>;
     accent: string;
+    onClick: () => void;
   }[] = [
     {
-      role: 'STUDENT',
-      title: lang === 'ca' ? 'Alumna' : 'Alumna',
-      subtitle: lang === 'ca' ? 'Classes M/J, diumenges, retirs i perfil' : 'Clases M/J, domingos, retiros y perfil',
+      id: 'demo-anna',
+      title: lang === 'ca' ? 'Alumna Shaleta' : 'Alumna Shaleta',
       badge: 'Anna Soler',
       icon: Flower2,
       accent: 'bg-terracotta-soft text-terracotta-dark border-terracotta/25',
+      onClick: () => {
+        switchDemoStudent('stu-anna');
+        enterRoleWithAudio('STUDENT');
+      },
     },
     {
-      role: 'ADMIN',
-      title: lang === 'ca' ? 'Laura · Directora' : 'Laura · Directora',
-      subtitle: lang === 'ca' ? 'Gestió, esdeveniments, alumnes i finances' : 'Gestión, eventos, alumnas y finanzas',
-      badge: lang === 'ca' ? 'Estudi' : 'Estudio',
-      icon: Crown,
-      accent: 'bg-ochre-soft text-ochre-deep border-ochre/30',
+      id: 'demo-eva',
+      title: lang === 'ca' ? 'Alumna Esdeveniments' : 'Alumna Eventos',
+      badge: 'Eva',
+      icon: Compass,
+      accent: 'bg-travertine text-ink-earth border-sand',
+      onClick: () => {
+        switchDemoStudent('stu-eva');
+        enterRoleWithAudio('STUDENT');
+      },
     },
     {
-      role: 'COACH',
-      title: lang === 'ca' ? 'Professora · Coach' : 'Profesora · Coach',
-      subtitle: lang === 'ca' ? 'Agenda assignada, llista i avisos' : 'Agenda asignada, lista y avisos',
+      id: 'demo-ina',
+      title: lang === 'ca' ? 'Professora Coach' : 'Profesora Coach',
       badge: 'Ina Morales',
       icon: UserCheck,
       accent: 'bg-eucalyptus-soft text-eucalyptus-deep border-eucalyptus/30',
+      onClick: () => {
+        enterRoleWithAudio('COACH');
+      },
     },
     {
-      role: 'VISITOR',
-      title: lang === 'ca' ? 'Explorar sense compte' : 'Explorar sin cuenta',
-      subtitle: lang === 'ca' ? 'Agenda pública, galeria i tarifes' : 'Agenda pública, galería y tarifas',
-      badge: lang === 'ca' ? 'Visitant' : 'Visitante',
-      icon: Compass,
-      accent: 'bg-travertine text-ink-earth border-sand',
+      id: 'demo-claudia',
+      title: lang === 'ca' ? 'Cofundadora Art i Asana' : 'Cofundadora Arte y Asana',
+      badge: 'Clàudia Artista',
+      icon: Palette,
+      accent: 'bg-terracotta-soft/75 text-terracotta-dark border-terracotta/25',
+      onClick: () => {
+        switchDemoStudent('cofounder-claudia');
+        enterRoleWithAudio('COFOUNDER');
+      },
+    },
+    {
+      id: 'demo-laura',
+      title: 'Laura · Directora',
+      badge: 'PIN',
+      icon: Crown,
+      accent: 'bg-ochre-soft text-ochre-deep border-ochre/30',
+      onClick: () => {
+        setAdminPin('');
+        setAdminPinError(false);
+        setAdminPinOpen(true);
+      },
     },
   ];
 
@@ -155,7 +311,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
       exit={{ opacity: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] } }}
       className="absolute inset-0 z-[70] bg-linen-logo flex flex-col overflow-hidden select-none"
     >
-      {/* Mobile-native 9:16 bamboo & eucalyptus background inside the phone screen */}
+      {/* Mobile-native 9:16 bamboo & eucalyptus background */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0 opacity-[0.68] bg-cover bg-center"
@@ -166,9 +322,10 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
         className="pointer-events-none absolute inset-0 z-0"
         style={{
           background:
-            'radial-gradient(ellipse 85% 65% at 50% 42%, rgba(233,231,218,0.45) 0%, rgba(233,231,218,0.18) 100%)',
+            'radial-gradient(ellipse 85% 65% at 50% 42%, rgba(233,231,218,0.48) 0%, rgba(233,231,218,0.22) 100%)',
         }}
       />
+
       <AnimatePresence mode="wait">
         {phase === 'preloader' ? (
           <motion.button
@@ -276,86 +433,484 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
               </div>
             </div>
 
-            {/* Scrollable luxury profile access body */}
-            <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-6 pt-2 flex flex-col justify-between gap-3">
-              {/* Transparent Brand Emblem floating natively over zen bamboo/linen */}
-              <div className="flex flex-col items-center text-center pt-2 pb-1">
+            {/* Scrollable mobile-first auth access body */}
+            <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-8 pt-2 space-y-3.5">
+              {/* Brand Emblem */}
+              <div className="flex flex-col items-center text-center pt-1">
                 <ShaletaLogo size="access" />
-                <p className="text-[11px] uppercase tracking-[0.2em] text-ink-earth mt-3 font-medium">
-                  {lang === 'ca' ? 'Tria el teu perfil' : 'Elige tu perfil'}
-                </p>
               </div>
 
-              {/* 4 Profile Access Cards */}
-              <div className="space-y-2.5">
-                {profileCards.map((card, index) => {
-                  const Icon = card.icon;
-                  return (
-                    <motion.button
-                      key={card.role}
-                      type="button"
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.06 * index, duration: 0.35 }}
-                      onClick={() => handleSelectProfile(card.role)}
-                      className="w-full text-left p-3.5 rounded-[22px] bg-linen-ivory/95 border border-sand shadow-card hover:border-oak active:scale-[0.98] transition-all flex items-center gap-3.5"
-                    >
-                      <div
-                        className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${card.accent}`}
-                      >
-                        <Icon className="w-5 h-5" strokeWidth={1.6} />
+              {/* Prominent Top Guest Entry CTA */}
+              <button
+                type="button"
+                onClick={() => enterRoleWithAudio('VISITOR')}
+                className="w-full text-left p-3.5 rounded-[22px] bg-linen-ivory/95 border border-sand shadow-card hover:border-oak active:scale-[0.98] transition-all flex items-center gap-3"
+              >
+                <div className="w-10 h-10 rounded-2xl bg-eucalyptus-soft border border-eucalyptus/30 text-eucalyptus-deep flex items-center justify-center shrink-0">
+                  <Compass className="w-5 h-5" strokeWidth={1.6} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-semibold text-ink-obsidian">
+                    {lang === 'ca' ? 'Entrar com a Convidat' : 'Entrar como Invitado'}
+                  </p>
+                  <p className="text-[11px] text-ink-stone truncate">
+                    {lang === 'ca' ? 'Veure agenda, galeria i tarifes' : 'Ver agenda, galería y tarifas'}
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-ink-stone shrink-0" strokeWidth={1.6} />
+              </button>
+
+              {/* Main Auth Card: Iniciar sesión | Crear cuenta */}
+              <div className="rounded-[24px] bg-linen-ivory/95 border border-sand shadow-card p-4 space-y-3.5">
+                <div className="grid grid-cols-2 p-1 rounded-2xl bg-travertine border border-sand/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('login');
+                      setAuthError(null);
+                      setAuthFeedback(null);
+                    }}
+                    className={`py-2 rounded-xl text-[12px] font-semibold transition-all ${
+                      authTab === 'login'
+                        ? 'bg-linen-ivory text-ink-obsidian shadow-card'
+                        : 'text-ink-stone'
+                    }`}
+                  >
+                    {lang === 'ca' ? 'Iniciar sessió' : 'Iniciar sesión'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('register');
+                      setAuthError(null);
+                      setAuthFeedback(null);
+                    }}
+                    className={`py-2 rounded-xl text-[12px] font-semibold transition-all ${
+                      authTab === 'register'
+                        ? 'bg-linen-ivory text-ink-obsidian shadow-card'
+                        : 'text-ink-stone'
+                    }`}
+                  >
+                    {lang === 'ca' ? 'Crear compte' : 'Crear cuenta'}
+                  </button>
+                </div>
+
+                {authError && (
+                  <p className="text-[11.5px] leading-snug text-clay bg-clay-soft/70 border border-clay/25 rounded-xl px-3 py-2 font-medium">
+                    {authError}
+                  </p>
+                )}
+
+                {authFeedback && (
+                  <p className="text-[11.5px] leading-snug text-eucalyptus-deep bg-eucalyptus-soft/80 border border-eucalyptus/30 rounded-xl px-3 py-2 font-medium">
+                    {authFeedback}
+                  </p>
+                )}
+
+                {authTab === 'login' ? (
+                  <form onSubmit={handleLoginSubmit} className="space-y-3 select-text">
+                    <label className="block">
+                      <span className="text-[11px] font-medium text-ink-stone">
+                        {lang === 'ca' ? 'Correu electrònic' : 'Correo electrónico'}
+                      </span>
+                      <input
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        placeholder="tu@correo.es"
+                        className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2.5 text-[13px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="text-[11px] font-medium text-ink-stone">
+                        {lang === 'ca' ? 'Contrasenya' : 'Contraseña'}
+                      </span>
+                      <div className="relative mt-1">
+                        <input
+                          type={showLoginPw ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder="••••••"
+                          className="w-full rounded-xl bg-linen-canvas border border-sand pl-3 pr-10 py-2.5 text-[13px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPw((v) => !v)}
+                          aria-label={showLoginPw ? 'Ocultar contraseña' : 'Ver contraseña'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-stone p-1"
+                        >
+                          {showLoginPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[14px] font-semibold text-ink-obsidian truncate">
-                            {card.title}
+                    </label>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={resetLoading}
+                        onClick={handleForgotPassword}
+                        className="text-[11px] font-medium text-terracotta-dark hover:underline disabled:opacity-50"
+                      >
+                        {lang === 'ca' ? 'Has oblidat la contrasenya?' : '¿Olvidaste tu contraseña?'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="w-full py-3 rounded-full bg-ink-obsidian text-linen-ivory text-[13px] font-semibold flex items-center justify-center gap-2 shadow-warm active:scale-[0.98] disabled:opacity-60 transition-transform"
+                    >
+                      {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>{lang === 'ca' ? 'Entrar al meu espai' : 'Entrar a mi espacio'}</span>
+                    </button>
+
+                    <div className="relative py-1 flex items-center gap-2">
+                      <div className="flex-1 h-px bg-sand/80" />
+                      <span className="text-[10px] uppercase tracking-wider text-ink-stone">
+                        {lang === 'ca' ? 'o' : 'o'}
+                      </span>
+                      <div className="flex-1 h-px bg-sand/80" />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={authLoading}
+                      onClick={handleGoogleSignIn}
+                      className="w-full py-2.5 rounded-full bg-linen-canvas border border-sand text-ink-earth text-[12px] font-medium flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-60 transition-transform"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-oak" strokeWidth={1.6} />
+                      <span>
+                        {authUser
+                          ? `${lang === 'ca' ? 'Continuar amb' : 'Continuar como'} ${authUser.displayName?.split(' ')[0] || 'Google'}`
+                          : t.common.signInGoogle}
+                      </span>
+                    </button>
+                    {externalAuthUrl && (
+                      <a
+                        href={externalAuthUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block text-center text-[11px] font-semibold text-terracotta-dark underline py-0.5"
+                      >
+                        {t.common.openInBrowser}
+                      </a>
+                    )}
+                  </form>
+                ) : (
+                  <form onSubmit={handleRegisterSubmit} className="space-y-3 select-text">
+                    <label className="block">
+                      <span className="text-[11px] font-medium text-ink-stone">
+                        {lang === 'ca' ? 'Nom complet' : 'Nombre completo'}
+                      </span>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="name"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        placeholder={lang === 'ca' ? 'Nom i cognoms' : 'Nombre y apellidos'}
+                        className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[13px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 gap-2.5">
+                      <label className="block">
+                        <span className="text-[11px] font-medium text-ink-stone">
+                          {lang === 'ca' ? 'Correu electrònic' : 'Correo electrónico'}
+                        </span>
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={regEmail}
+                          onChange={(e) => setRegEmail(e.target.value)}
+                          placeholder="tu@correo.es"
+                          className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[13px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-ink-stone">
+                            {lang === 'ca' ? 'Contrasenya (mín. 6)' : 'Contraseña (mín. 6)'}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-travertine text-[10px] font-medium text-ink-earth shrink-0">
-                            {card.badge}
+                          <div className="relative mt-1">
+                            <input
+                              type={showRegPw ? 'text' : 'password'}
+                              required
+                              minLength={6}
+                              autoComplete="new-password"
+                              value={regPassword}
+                              onChange={(e) => setRegPassword(e.target.value)}
+                              placeholder="••••••"
+                              className="w-full rounded-xl bg-linen-canvas border border-sand pl-2.5 pr-8 py-2 text-[13px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowRegPw((v) => !v)}
+                              aria-label={showRegPw ? 'Ocultar' : 'Ver'}
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-stone p-0.5"
+                            >
+                              {showRegPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </label>
+
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-ink-stone">WhatsApp</span>
+                          <input
+                            type="tel"
+                            required
+                            autoComplete="tel"
+                            value={regPhone}
+                            onChange={(e) => setRegPhone(e.target.value)}
+                            placeholder="+34 600 123 456"
+                            className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-2.5 py-2 text-[13px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Intolerances chips */}
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-medium text-ink-stone">
+                        {lang === 'ca' ? 'Intoleràncies i alimentació' : 'Intolerancias y alimentación'}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {INTOLERANCE_CHIPS.map((chip) => {
+                          const selected = regIntolerances.includes(chip);
+                          return (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => toggleIntolerance(chip)}
+                              className={`px-2.5 py-1 rounded-full border text-[11px] font-medium transition-colors ${
+                                selected
+                                  ? 'bg-terracotta-soft border-terracotta/50 text-terracotta-dark'
+                                  : 'bg-linen-canvas border-sand text-ink-earth'
+                              }`}
+                            >
+                              {chip}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="text"
+                        value={regDietaryNotes}
+                        onChange={(e) => setRegDietaryNotes(e.target.value)}
+                        placeholder={
+                          lang === 'ca'
+                            ? 'Altres notes d’alimentació (opcional)'
+                            : 'Otras notas de alimentación (opcional)'
+                        }
+                        className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-1.5 text-[12px] text-ink-obsidian focus:outline-none focus:border-terracotta"
+                      />
+                    </div>
+
+                    {/* Injuries */}
+                    <label className="block">
+                      <span className="text-[11px] font-medium text-ink-stone">
+                        {lang === 'ca' ? 'Lesions o adaptacions (opcional)' : 'Lesiones o adaptaciones (opcional)'}
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={regInjuries}
+                        onChange={(e) => setRegInjuries(e.target.value)}
+                        placeholder={
+                          lang === 'ca'
+                            ? 'Ex.: molèstia lumbar, genoll, embaràs…'
+                            : 'Ej.: molestia lumbar, rodilla, embarazo…'
+                        }
+                        className="mt-1 w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px] text-ink-obsidian resize-none focus:outline-none focus:border-terracotta"
+                      />
+                    </label>
+
+                    {/* Participation choice cards */}
+                    <div className="space-y-2">
+                      <span className="block text-[11px] font-medium text-ink-stone">
+                        {lang === 'ca' ? 'Com vols participar?' : '¿Cómo quieres participar?'}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => setRegWantsShaleta(false)}
+                        className={`w-full text-left p-3 rounded-2xl border transition-all ${
+                          !regWantsShaleta
+                            ? 'bg-eucalyptus-soft/75 border-eucalyptus/45 text-ink-obsidian'
+                            : 'bg-linen-canvas border-sand text-ink-earth'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              !regWantsShaleta ? 'border-eucalyptus-deep' : 'border-ink-stone/40'
+                            }`}
+                          >
+                            {!regWantsShaleta && <span className="w-2 h-2 rounded-full bg-eucalyptus-deep" />}
+                          </span>
+                          <span className="text-[12.5px] font-semibold">
+                            {lang === 'ca'
+                              ? 'Només Retirs, Diumenges i Art i Asana'
+                              : 'Solo Retiros, Domingos y Arte y Asana'}
                           </span>
                         </div>
-                        <p className="text-[11px] text-ink-stone mt-0.5 truncate">
-                          {card.subtitle}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRegWantsShaleta(true)}
+                        className={`w-full text-left p-3 rounded-2xl border transition-all ${
+                          regWantsShaleta
+                            ? 'bg-terracotta-soft/75 border-terracotta/45 text-ink-obsidian'
+                            : 'bg-linen-canvas border-sand text-ink-earth'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              regWantsShaleta ? 'border-terracotta-dark' : 'border-ink-stone/40'
+                            }`}
+                          >
+                            {regWantsShaleta && <span className="w-2 h-2 rounded-full bg-terracotta-dark" />}
+                          </span>
+                          <span className="text-[12.5px] font-semibold">
+                            {lang === 'ca'
+                              ? 'Sol·licitar plaça a Shaleta (classes M/J)'
+                              : 'Solicitar plaza en Shaleta (clases M/J)'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-ink-stone mt-1 pl-6">
+                          {lang === 'ca'
+                            ? 'S’activarà quan Laura confirmi el pagament de la quota.'
+                            : 'Se activará cuando Laura confirme el pago de tu cuota.'}
                         </p>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-ink-stone shrink-0" strokeWidth={1.6} />
-                    </motion.button>
-                  );
-                })}
+                      </button>
+
+                      {regWantsShaleta && (
+                        <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                          {(
+                            [
+                              {
+                                id: 'PLAN_1_TUE' as const,
+                                label: lang === 'ca' ? '1 dia · Dimarts' : '1 día · Martes',
+                              },
+                              {
+                                id: 'PLAN_1_THU' as const,
+                                label: lang === 'ca' ? '1 dia · Dijous' : '1 día · Jueves',
+                              },
+                              {
+                                id: 'PLAN_2_DAYS' as const,
+                                label: lang === 'ca' ? '2 dies · Dm/Dj' : '2 días · Mar/Jue',
+                              },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setRegShaletaChoice(opt.id)}
+                              className={`py-2 px-1.5 rounded-xl border text-[10.5px] font-semibold text-center leading-tight transition-colors ${
+                                regShaletaChoice === opt.id
+                                  ? 'bg-ink-obsidian border-ink-obsidian text-linen-ivory'
+                                  : 'bg-linen-canvas border-sand text-ink-earth'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold flex items-center justify-center gap-2 shadow-warm active:scale-[0.98] disabled:opacity-60 transition-transform"
+                    >
+                      {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>
+                        {regWantsShaleta
+                          ? lang === 'ca'
+                            ? 'Crear compte i sol·licitar plaça'
+                            : 'Crear cuenta y solicitar plaza'
+                          : lang === 'ca'
+                            ? 'Crear el meu compte'
+                            : 'Crear mi cuenta'}
+                      </span>
+                    </button>
+                  </form>
+                )}
               </div>
 
-              {/* Cloud Google Sign-In CTA */}
-              <div className="space-y-2 pt-1">
+              {/* Discreet Collapsible Quick Demo Access Accordion */}
+              <div className="rounded-[20px] bg-linen-ivory/80 border border-sand/85 overflow-hidden">
                 <button
                   type="button"
-                  disabled={authLoading}
-                  onClick={handleGoogleSignIn}
-                  className="w-full py-3.5 rounded-full bg-ink-obsidian text-linen-ivory text-[13px] font-semibold flex items-center justify-center gap-2 shadow-warm active:scale-[0.98] disabled:opacity-60 transition-transform"
+                  onClick={() => setDemoOpen((v) => !v)}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left active:bg-travertine/50 transition-colors"
                 >
-                  <Sparkles className="w-4 h-4 text-oak" strokeWidth={1.6} />
-                  <span>
-                    {authUser
-                      ? `${lang === 'ca' ? 'Continuar com' : 'Continuar como'} ${authUser.displayName?.split(' ')[0] || 'Google'}`
-                      : t.common.signInGoogle}
+                  <span className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-earth">
+                    {lang === 'ca' ? 'Accés demo ràpid' : 'Acceso demo rápido'}
                   </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-ink-stone transition-transform duration-200 ${
+                      demoOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-                {externalAuthUrl && (
-                  <a
-                    href={externalAuthUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block text-center text-[11px] font-semibold text-terracotta-dark underline py-1"
-                  >
-                    {t.common.openInBrowser}
-                  </a>
-                )}
+
+                <AnimatePresence initial={false}>
+                  {demoOpen && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.22 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="px-3 pb-3 space-y-1.5 border-t border-sand/60 pt-2">
+                        {demoRows.map((row) => {
+                          const Icon = row.icon;
+                          return (
+                            <button
+                              key={row.id}
+                              type="button"
+                              onClick={row.onClick}
+                              className="w-full flex items-center gap-2.5 p-2.5 rounded-2xl bg-linen-canvas/90 border border-sand/80 hover:border-oak active:scale-[0.98] transition-all text-left"
+                            >
+                              <div
+                                className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${row.accent}`}
+                              >
+                                <Icon className="w-4 h-4" strokeWidth={1.6} />
+                              </div>
+                              <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                                <span className="text-[12.5px] font-semibold text-ink-obsidian truncate">
+                                  {row.title}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-full bg-travertine text-[9.5px] font-medium text-ink-earth shrink-0">
+                                  {row.badge}
+                                </span>
+                              </div>
+                              <ChevronRight className="w-3.5 h-3.5 text-ink-stone shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Admin PIN Modal (2027) so students cannot snoop into Laura's dashboard */}
+      {/* Admin PIN Modal (2027) */}
       <AnimatePresence>
         {adminPinOpen && (
           <motion.div

@@ -1,8 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, ADMIN_EMAIL } from '../firebase/client';
 import {
   fetchPublicCatalog,
+  fetchUserRoleAndProfile,
   loadAdminStateFromFirestore,
   saveFinanceEntryToFirestore,
   saveGalleryItemToFirestore,
@@ -10,10 +11,17 @@ import {
   saveInquiryToFirestore,
   saveNotificationToFirestore,
   savePaymentSubmissionToFirestore,
+  saveRegisteredUserProfile,
   saveStudioSettingsToFirestore,
   seedFullStateToFirestore,
 } from '../firebase/firestoreRepo';
+import { signInWithEmail, signUpWithEmail } from '../firebase/auth';
 import { createSeedState } from '../data/seedData';
+import {
+  getActiveSessionsInMonth,
+  getYearTuesThurs,
+  isLastMondayOfMonth,
+} from '../domain/annualCalendar';
 import { calculateEffectiveMonth, generatePaymentReference } from '../domain/quotaRules';
 import { formatHumanDate, weekdayCodeFromDateKey } from '../domain/dateUtils';
 import type {
@@ -40,6 +48,94 @@ import type {
   Weekday,
 } from '../types/domain';
 
+function computeDurationHours(startTime: string, endTime: string): number {
+  const [sh, sm] = startTime.split(':').map(Number);
+  const [eh, em] = endTime.split(':').map(Number);
+  if (
+    !Number.isFinite(sh) ||
+    !Number.isFinite(sm) ||
+    !Number.isFinite(eh) ||
+    !Number.isFinite(em)
+  ) {
+    return 1;
+  }
+  const diff = (eh * 60 + em - (sh * 60 + sm)) / 60;
+  if (diff <= 0) return 1;
+  return Math.round(diff * 100) / 100;
+}
+
+function paymentMethodLabel(method: PaymentMethod): string {
+  if (method === 'BIZUM_P2P') return 'Bizum';
+  if (method === 'CASH') return 'Efectivo';
+  return 'Transferencia';
+}
+
+function syncAutoRoomCostEntry(
+  sessions: RegularSession[],
+  closures: string[],
+  yearMonth: string,
+  hourlyRoomCostCents: number,
+  existingEntries: FinanceEntry[]
+): FinanceEntry[] {
+  const summary = getActiveSessionsInMonth(sessions, closures, yearMonth);
+  const sourceId = `auto-room-${yearMonth}`;
+  const amountCents = Math.round(summary.totalHours * hourlyRoomCostCents);
+  const rateLabel =
+    hourlyRoomCostCents % 100 === 0
+      ? String(hourlyRoomCostCents / 100)
+      : (hourlyRoomCostCents / 100).toFixed(2);
+  const description = `Alquiler sala Shaleta (${summary.count} sesiones · ${summary.totalHours} h × ${rateLabel} €/h)`;
+  const accountingYear = Number(yearMonth.slice(0, 4)) || new Date().getFullYear();
+
+  const existing = existingEntries.find((f) => f.sourceId === sourceId);
+  const withoutDupes = existingEntries.filter((f) => f.sourceId !== sourceId);
+
+  const syncedEntry: FinanceEntry = existing
+    ? {
+        ...existing,
+        type: 'EXPENSE',
+        module: 'SHALETA',
+        category: 'COSTES_SALA',
+        accountingMonth: yearMonth,
+        accountingYear,
+        amountCents,
+        sourceId,
+        isRecurring: true,
+        description,
+      }
+    : {
+        id: `fin-auto-room-${yearMonth}`,
+        type: 'EXPENSE',
+        module: 'SHALETA',
+        category: 'COSTES_SALA',
+        accountingMonth: yearMonth,
+        accountingYear,
+        amountCents,
+        paymentStatus: 'PENDING',
+        isRecurring: true,
+        description,
+        sourceId,
+        createdAt: new Date().toISOString(),
+      };
+
+  return [syncedEntry, ...withoutDupes];
+}
+
+function resolveCoachDisplayName(
+  coachId: string | undefined,
+  founderName: string,
+  students: StudentRecord[]
+): string {
+  if (!coachId || coachId === 'admin-laura' || coachId === 'coach-laura') {
+    return founderName;
+  }
+  if (coachId === 'coach-ina') {
+    return 'Ina Morales';
+  }
+  const match = students.find((s) => s.id === coachId || s.uid === coachId);
+  return match?.fullName || founderName;
+}
+
 interface AppContextValue {
   state: ShaletaState;
   role: AppRole;
@@ -47,6 +143,8 @@ interface AppContextValue {
   authUser: User | null;
   isAdminAuthenticated: boolean;
   firestoreSynced: boolean;
+  activeStudentId: string;
+  switchDemoStudent: (studentId: string) => void;
   activeStudent: StudentRecord;
   activeCoachId: string;
   lastWeekPreview: boolean;
@@ -54,6 +152,25 @@ interface AppContextValue {
   toast: (msg: string, tone?: 'calm' | 'success' | 'warning' | 'alert') => void;
   toastItem: { id: number; msg: string; tone: 'calm' | 'success' | 'warning' | 'alert' } | null;
   syncSeedToCloud: () => Promise<void>;
+
+  // Real auth & account actions
+  registerUserAccount: (args: {
+    fullName: string;
+    email: string;
+    password: string;
+    phoneE164: string;
+    dietaryIntolerances: string[];
+    dietaryNotes: string;
+    injuries: string;
+    medicalNotes: string;
+    wantsShaleta: boolean;
+    requestedPlan?: 'PLAN_1_DAY' | 'PLAN_2_DAYS';
+    requestedDay?: Weekday;
+  }) => Promise<{ ok: boolean; error?: string; role: AppRole }>;
+  loginUserAccount: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; role?: AppRole }>;
 
   // Student / Public actions
   bookRegularSession: (sessionId: string, studentId?: string, isDropIn?: boolean) => void;
@@ -64,6 +181,11 @@ interface AppContextValue {
     targetDays: Weekday[],
     reason: string
   ) => void;
+  requestUpgradeToShaleta: (
+    plan: 'PLAN_1_DAY' | 'PLAN_2_DAYS',
+    fixedDay: Weekday,
+    method: PaymentMethod
+  ) => PaymentSubmission;
   updateStudentHealth: (
     studentId: string,
     patch: { injuries?: string; medicalNotes?: string; dietaryIntolerances?: string[]; dietaryNotes?: string }
@@ -88,6 +210,10 @@ interface AppContextValue {
     agreedPriceCents?: number;
     isBalancePayment?: boolean;
   }) => PaymentSubmission;
+  toggleSundayInterest: (
+    eventId: string,
+    guestInfo?: { fullName: string; phoneE164: string; email?: string; dietaryIntolerances?: string[] }
+  ) => void;
   notifySundayAbsenceNoRefund: (eventId: string, participantId: string) => void;
   requestSundayTransfer: (
     eventId: string,
@@ -112,6 +238,13 @@ interface AppContextValue {
   updateSessionPracticeNote: (sessionId: string, practiceNote: string) => void;
   completeRegularSession: (sessionId: string, practiceNote?: string) => void;
   generateNextMonthSessions: () => void;
+  generateYearSessions: (year: number) => void;
+  toggleHolidayDate: (dateKey: string) => void;
+  addExtraRegularSession: (dateKey: string, startTime: string, endTime: string, coachId?: string) => void;
+  updateSessionLogistics: (
+    sessionId: string,
+    patch: { coachId?: string; coachName?: string; extraMaterial?: string[]; notifyAttendees?: boolean }
+  ) => void;
   rescheduleRegularSession: (
     sessionId: string,
     patch: { dateKey: string; startTime: string; endTime: string; notes: string; notifyAll: boolean }
@@ -128,15 +261,35 @@ interface AppContextValue {
 
   // Admin-only actions
   verifyPaymentSubmission: (refCode: string, approve: boolean) => void;
+  markStudentPaidAdmin: (studentId: string, method: PaymentMethod) => void;
   approveOrOverridePlanChange: (studentId: string, effectiveMonth?: string, reject?: boolean) => void;
   addStudent: (student: Omit<StudentRecord, 'id' | 'createdAt' | 'bookedSessionIds' | 'extraDropInSessionIds' | 'sessionsUsedByWeekday'>) => void;
   updateStudentAdmin: (studentId: string, patch: Partial<StudentRecord>) => void;
-  addDropInToSession: (sessionId: string, name: string, phone: string, injuryNote?: string) => void;
+  setUserRoleAdmin: (studentId: string, role: StudentRecord['role']) => void;
+  setArteCofounderAccess: (eventId: string, enabled: boolean, email?: string, name?: string) => void;
+  addDropInToSession: (sessionId: string, name: string, phone: string, injuryNote?: string, method?: PaymentMethod) => void;
   sendBatchPaymentReminders: () => number;
+  triggerMondayAutoReminders: () => number;
   convertInquiryToStudent: (inquiryId: string) => void;
   upsertRetreatHouse: (house: RetreatHouse) => void;
   deleteRetreatHouse: (houseId: string) => void;
   upsertEvent: (evt: StudioEvent) => void;
+  addParticipantToEventAdmin: (
+    eventId: string,
+    payload: {
+      existingStudentId?: string;
+      fullName: string;
+      phoneE164: string;
+      dietaryIntolerances?: string[];
+      dietaryNotes?: string;
+      injuries?: string;
+      paymentMethod: PaymentMethod;
+      paymentMode: 'PAID' | 'DEPOSIT' | 'PENDING' | 'INTERESTED';
+      amountCents?: number;
+    }
+  ) => void;
+  requestSundayMandatoryPayment: (eventId: string) => void;
+  cancelSundayWithRefunds: (eventId: string) => void;
   updateEventFinancialsConfig: (
     eventId: string,
     patch: Partial<Pick<StudioEvent, 'priceCents' | 'depositCents' | 'targetMinProfitCents' | 'roomCostCents' | 'includeTaxAndFees' | 'collaboratorMode' | 'collaboratorValue' | 'organizersCount' | 'houseSnapshot' | 'houseId' | 'nights' | 'maxParticipants' | 'minParticipants' | 'location' | 'locationVisibility' | 'canvaAsset' | 'rainAlertTriggered' | 'isPublic'>>
@@ -145,7 +298,7 @@ interface AppContextValue {
   deleteEventExpense: (eventId: string, expenseId: string) => void;
   toggleEventExpensePaid: (eventId: string, expenseId: string) => void;
   assignParticipantRoom: (eventId: string, participantId: string, roomId: string) => void;
-  markParticipantBalancePaid: (eventId: string, participantId: string) => void;
+  markParticipantBalancePaid: (eventId: string, participantId: string, method?: PaymentMethod) => void;
   upsertScheduleItem: (eventId: string, item: EventScheduleItem) => void;
   deleteScheduleItem: (eventId: string, itemId: string) => void;
   transferSundaySpotAdmin: (
@@ -170,9 +323,12 @@ const AppStateContext = createContext<AppContextValue | null>(null);
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<ShaletaState>(() => createSeedState());
   const [role, setRole] = useState<AppRole>('VISITOR');
+  const [activeStudentId, setActiveStudentId] = useState<string>('stu-anna');
+  const [activeCoachId, setActiveCoachId] = useState<string>('coach-ina');
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [firestoreSynced, setFirestoreSynced] = useState(false);
   const [lastWeekPreview, setLastWeekPreview] = useState(true); // enables demo preview of last-week reminder banner
+  const autoReminderFiredRef = useRef<string | null>(null);
   const [toastItem, setToastItem] = useState<{
     id: number;
     msg: string;
@@ -181,6 +337,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const isAdminAuthenticated =
     Boolean(authUser) && authUser?.email === ADMIN_EMAIL && Boolean(authUser?.emailVerified);
+
+  const switchDemoStudent = useCallback((studentId: string) => {
+    setActiveStudentId(studentId);
+  }, []);
 
   const toast = useCallback(
     (msg: string, tone: 'calm' | 'success' | 'warning' | 'alert' = 'calm') => {
@@ -219,7 +379,36 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           console.warn('Firestore initial load skipped:', e);
         }
       } else {
-        // Load public catalog when signed out (non-blocking fallback to seed)
+        if (user) {
+          try {
+            const fetched = await fetchUserRoleAndProfile(user.uid);
+            if (fetched?.profile) {
+              const profile = fetched.profile;
+              setState((prev) => {
+                const idx = prev.students.findIndex(
+                  (s) =>
+                    s.id === profile.id ||
+                    s.uid === user.uid ||
+                    (profile.email && s.email.toLowerCase() === profile.email.toLowerCase())
+                );
+                const nextStudents =
+                  idx >= 0
+                    ? prev.students.map((s, i) => (i === idx ? { ...s, ...profile } : s))
+                    : [profile, ...prev.students];
+                return { ...prev, students: nextStudents };
+              });
+              if (fetched.role === 'STUDENT' || fetched.role === 'COFOUNDER') {
+                setActiveStudentId(profile.id);
+              } else if (fetched.role === 'COACH') {
+                setActiveCoachId(user.uid);
+              }
+            }
+          } catch (e) {
+            console.warn('User profile load skipped (offline/demo safe):', e);
+          }
+        }
+
+        // Load public catalog when non-admin or signed out (non-blocking fallback to seed)
         try {
           const pub = await fetchPublicCatalog();
           if (pub.events.length > 0) {
@@ -249,10 +438,303 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [authUser, state, toast]);
 
   const activeStudent = useMemo(() => {
-    return state.students[0]; // Anna Soler — representative 2-day student with injury + retreat + workshop
-  }, [state.students]);
+    return state.students.find((s) => s.id === activeStudentId) ?? state.students[0];
+  }, [state.students, activeStudentId]);
 
-  const activeCoachId = 'coach-ina';
+  const registerUserAccount = useCallback(
+    async (args: {
+      fullName: string;
+      email: string;
+      password: string;
+      phoneE164: string;
+      dietaryIntolerances: string[];
+      dietaryNotes: string;
+      injuries: string;
+      medicalNotes: string;
+      wantsShaleta: boolean;
+      requestedPlan?: 'PLAN_1_DAY' | 'PLAN_2_DAYS';
+      requestedDay?: Weekday;
+    }): Promise<{ ok: boolean; error?: string; role: AppRole }> => {
+      const cleanName = args.fullName.trim();
+      const cleanEmail = args.email.trim().toLowerCase();
+      const cleanPhone = args.phoneE164.trim();
+
+      if (!cleanName) {
+        return { ok: false, error: 'Introduce tu nombre completo.', role: 'VISITOR' };
+      }
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: 'Introduce un correo electrónico válido.', role: 'VISITOR' };
+      }
+      if (args.password.length < 6) {
+        return {
+          ok: false,
+          error: 'La contraseña debe tener al menos 6 caracteres.',
+          role: 'VISITOR',
+        };
+      }
+      if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 7) {
+        return { ok: false, error: 'Introduce un número de WhatsApp válido.', role: 'VISITOR' };
+      }
+
+      const authRes = await signUpWithEmail(cleanEmail, args.password, cleanName);
+      if (!authRes.user && authRes.errorMessage) {
+        const msg = authRes.errorMessage;
+        const isPreviewFallback =
+          msg.includes('no está habilitado') || msg.includes('No hay conexión');
+        if (!isPreviewFallback) {
+          return { ok: false, error: msg, role: 'VISITOR' };
+        }
+        // Check duplicate email in local demo state when auth falls back
+        if (state.students.some((s) => s.email.toLowerCase() === cleanEmail)) {
+          return {
+            ok: false,
+            error: 'Ya existe una cuenta registrada con este correo electrónico.',
+            role: 'VISITOR',
+          };
+        }
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const ym = nowIso.slice(0, 7);
+      const studentId = authRes.user?.uid ?? `stu-${Date.now()}`;
+      const requestedPlan: 'PLAN_1_DAY' | 'PLAN_2_DAYS' | undefined = args.wantsShaleta
+        ? (args.requestedPlan ?? 'PLAN_1_DAY')
+        : undefined;
+      const requestedDays: Weekday[] | undefined = args.wantsShaleta
+        ? requestedPlan === 'PLAN_2_DAYS'
+          ? ['TUE', 'THU']
+          : [args.requestedDay ?? 'TUE']
+        : undefined;
+
+      // Always plan: 'NONE' initially and NEVER isAlternate on self-registration
+      const baseStudent: StudentRecord = {
+        id: studentId,
+        ...(authRes.user?.uid ? { uid: authRes.user.uid } : {}),
+        fullName: cleanName,
+        email: cleanEmail,
+        phoneE164: cleanPhone,
+        role: 'STUDENT',
+        plan: 'NONE',
+        assignedDays: [],
+        ...(requestedPlan ? { requestedPlan } : {}),
+        ...(requestedDays ? { requestedDays } : {}),
+        monthlyPriceCents: 0,
+        monthlyPaymentStatus: 'UPCOMING',
+        monthlyPaymentMonth: '',
+        sessionsUsedByWeekday: { TUE: 0, THU: 0 },
+        bookedSessionIds: [],
+        extraDropInSessionIds: [],
+        pendingChange: null,
+        injuries: args.injuries.trim(),
+        medicalNotes: args.medicalNotes.trim(),
+        dietaryIntolerances: args.dietaryIntolerances,
+        dietaryNotes: args.dietaryNotes.trim(),
+        adminNotes: '',
+        active: true,
+        createdAt: nowIso,
+      };
+
+      if (authRes.user) {
+        try {
+          await saveRegisteredUserProfile(authRes.user.uid, baseStudent);
+        } catch (e) {
+          console.warn('Firestore profile save skipped (demo/rules fallback):', e);
+        }
+      }
+
+      const localStudent: StudentRecord = {
+        ...baseStudent,
+        monthlyPaymentStatus: args.wantsShaleta ? 'PENDING_VERIFICATION' : 'UPCOMING',
+        monthlyPaymentMonth: ym,
+      };
+
+      let pendingSub: PaymentSubmission | null = null;
+      let inquiryForLaura: ServiceInquiry | null = null;
+      let adminNotif: AppNotification | null = null;
+
+      if (args.wantsShaleta && requestedPlan && requestedDays) {
+        const refCode = generatePaymentReference('SHALE', cleanName);
+        const amountCents =
+          requestedPlan === 'PLAN_2_DAYS'
+            ? state.settings.pricing.plan2DaysCents
+            : state.settings.pricing.plan1DayCents;
+        const planText =
+          requestedPlan === 'PLAN_2_DAYS'
+            ? '2 días/semana (Martes y Jueves)'
+            : `1 día/semana (${requestedDays[0] === 'THU' ? 'Jueves' : 'Martes'})`;
+
+        pendingSub = {
+          id: refCode,
+          referenceCode: refCode,
+          userId: studentId,
+          studentName: cleanName,
+          studentPhoneE164: cleanPhone,
+          targetType: 'SHALETA_MONTHLY',
+          targetId: studentId,
+          targetLabel: `Alta Shaleta · ${planText}`,
+          accountingMonth: ym,
+          amountCents,
+          track: 'MANUAL_ASSISTED',
+          method: 'BIZUM_P2P',
+          status: 'PENDING_VERIFICATION',
+          whatsappReceiptSent: false,
+          createdAt: nowIso,
+        };
+
+        inquiryForLaura = {
+          id: `inq-reg-${Date.now()}`,
+          serviceType: 'PRIVATE_CLASS',
+          requesterName: cleanName,
+          email: cleanEmail,
+          phoneE164: cleanPhone,
+          preferredDates: planText,
+          estimatedPax: 1,
+          locationPreference: 'Shaleta · Mollet',
+          message: `Nueva alta solicitando plaza en Shaleta (${planText}). Concepto pendiente: ${refCode}.`,
+          status: 'NEW',
+          createdAt: nowIso,
+        };
+
+        adminNotif = {
+          id: `not-reg-${Date.now()}`,
+          recipientScope: 'ADMIN',
+          title: 'Nueva solicitud de plaza Shaleta',
+          body: `${cleanName} se ha registrado y solicita ${planText}. Confirma el pago (${refCode}) para activar su tarifa.`,
+          kind: 'PLAN_CHANGE_STATUS',
+          senderRole: 'STUDENT',
+          senderName: cleanName,
+          read: false,
+          createdAt: nowIso,
+        };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        students: [
+          localStudent,
+          ...prev.students.filter(
+            (s) => s.id !== localStudent.id && s.email.toLowerCase() !== cleanEmail
+          ),
+        ],
+        paymentSubmissions: pendingSub
+          ? [pendingSub, ...prev.paymentSubmissions]
+          : prev.paymentSubmissions,
+        inquiries: inquiryForLaura ? [inquiryForLaura, ...prev.inquiries] : prev.inquiries,
+        notifications: adminNotif ? [adminNotif, ...prev.notifications] : prev.notifications,
+      }));
+
+      if (inquiryForLaura) {
+        saveInquiryToFirestore(inquiryForLaura).catch(() => {});
+      }
+      if (pendingSub && authRes.user) {
+        savePaymentSubmissionToFirestore(pendingSub).catch(() => {});
+      }
+
+      setActiveStudentId(studentId);
+      setRole('STUDENT');
+      toast(
+        args.wantsShaleta
+          ? 'Cuenta creada. Laura revisará tu solicitud de plaza en Shaleta.'
+          : '¡Bienvenida a Shaleta! Ya puedes explorar retiros, domingos y talleres.',
+        'success'
+      );
+
+      return { ok: true, role: 'STUDENT' };
+    },
+    [state.settings.pricing, state.students, toast]
+  );
+
+  const loginUserAccount = useCallback(
+    async (
+      email: string,
+      password: string
+    ): Promise<{ ok: boolean; error?: string; role?: AppRole }> => {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !password) {
+        return { ok: false, error: 'Introduce tu correo electrónico y tu contraseña.' };
+      }
+
+      const authRes = await signInWithEmail(cleanEmail, password);
+      if (authRes.user) {
+        if (authRes.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+          setRole('ADMIN');
+          toast('Bienvenida, Laura.', 'success');
+          return { ok: true, role: 'ADMIN' };
+        }
+
+        try {
+          const fetched = await fetchUserRoleAndProfile(authRes.user.uid);
+          if (fetched) {
+            if (fetched.profile) {
+              const profile = fetched.profile;
+              setState((prev) => {
+                const idx = prev.students.findIndex(
+                  (s) =>
+                    s.id === profile.id ||
+                    s.uid === authRes.user!.uid ||
+                    (profile.email && s.email.toLowerCase() === profile.email.toLowerCase())
+                );
+                const nextStudents =
+                  idx >= 0
+                    ? prev.students.map((s, i) => (i === idx ? { ...s, ...profile } : s))
+                    : [profile, ...prev.students];
+                return { ...prev, students: nextStudents };
+              });
+              if (fetched.role === 'STUDENT' || fetched.role === 'COFOUNDER') {
+                setActiveStudentId(profile.id);
+              }
+            }
+            if (fetched.role === 'COACH') {
+              setActiveCoachId(authRes.user.uid);
+            }
+            const nextRole: AppRole = fetched.role;
+            setRole(nextRole);
+            toast(`Bienvenida, ${fetched.fullName || authRes.user.displayName || 'Shaleta'}.`, 'success');
+            return { ok: true, role: nextRole };
+          }
+        } catch (e) {
+          console.warn('fetchUserRoleAndProfile skipped:', e);
+        }
+
+        // Fallback to local state email lookup
+        const localMatch = state.students.find((s) => s.email.toLowerCase() === cleanEmail);
+        if (localMatch) {
+          if (localMatch.role === 'COACH') {
+            setActiveCoachId(localMatch.id);
+          } else {
+            setActiveStudentId(localMatch.id);
+          }
+          setRole(localMatch.role);
+          toast(`Bienvenida, ${localMatch.fullName}.`, 'success');
+          return { ok: true, role: localMatch.role };
+        }
+
+        setRole('STUDENT');
+        toast(`Bienvenida, ${authRes.user.displayName || 'Shaleta'}.`, 'success');
+        return { ok: true, role: 'STUDENT' };
+      }
+
+      const msg = authRes.errorMessage || 'No se pudo iniciar sesión.';
+      const isPreviewFallback =
+        msg.includes('no está habilitado') || msg.includes('No hay conexión');
+      if (isPreviewFallback) {
+        const localMatch = state.students.find((s) => s.email.toLowerCase() === cleanEmail);
+        if (localMatch) {
+          if (localMatch.role === 'COACH') {
+            setActiveCoachId(localMatch.id);
+          } else {
+            setActiveStudentId(localMatch.id);
+          }
+          setRole(localMatch.role);
+          toast(`Acceso local · ${localMatch.fullName}`, 'success');
+          return { ok: true, role: localMatch.role };
+        }
+      }
+      return { ok: false, error: msg };
+    },
+    [state.students, toast]
+  );
 
   // --- Student / Public mutations ---
   const bookRegularSession = useCallback(
@@ -340,7 +822,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           };
         }),
       }));
-      toast('Ausencia registrada. Esterilla liberada (sin recuperación de sesión).', 'calm');
+      toast('Ausencia registrada. Las clases perdidas no se reembolsan ni se recuperan.', 'calm');
     },
     [activeStudent.id, toast]
   );
@@ -393,6 +875,75 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toast('Solicitud enviada con aviso de 1 mes natural completo.', 'success');
     },
     [toast]
+  );
+
+  const requestUpgradeToShaleta = useCallback(
+    (plan: 'PLAN_1_DAY' | 'PLAN_2_DAYS', fixedDay: Weekday, method: PaymentMethod): PaymentSubmission => {
+      const requestedDays: Weekday[] = plan === 'PLAN_2_DAYS' ? ['TUE', 'THU'] : [fixedDay];
+      const amountCents =
+        plan === 'PLAN_2_DAYS'
+          ? state.settings.pricing.plan2DaysCents
+          : state.settings.pricing.plan1DayCents;
+      const planLabel =
+        plan === 'PLAN_2_DAYS'
+          ? 'Tarifa Shaleta 2 días/semana (Martes y Jueves)'
+          : `Tarifa Shaleta 1 día/semana (${fixedDay === 'THU' ? 'Jueves' : 'Martes'})`;
+      const refCode = generatePaymentReference('SHALE', activeStudent.fullName);
+      const nowIso = new Date().toISOString();
+      const ym = nowIso.slice(0, 7);
+
+      const submission: PaymentSubmission = {
+        id: refCode,
+        referenceCode: refCode,
+        userId: activeStudent.id,
+        studentName: activeStudent.fullName,
+        studentPhoneE164: activeStudent.phoneE164,
+        targetType: 'SHALETA_MONTHLY',
+        targetId: activeStudent.id,
+        targetLabel: planLabel,
+        accountingMonth: ym,
+        amountCents,
+        track: 'MANUAL_ASSISTED',
+        method,
+        status: 'PENDING_VERIFICATION',
+        whatsappReceiptSent: false,
+        createdAt: nowIso,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        students: prev.students.map((st) =>
+          st.id === activeStudent.id
+            ? {
+                ...st,
+                requestedPlan: plan,
+                requestedDays,
+                monthlyPaymentStatus: 'PENDING_VERIFICATION',
+              }
+            : st
+        ),
+        paymentSubmissions: [submission, ...prev.paymentSubmissions],
+        notifications: [
+          {
+            id: `not-upg-${Date.now()}`,
+            recipientScope: 'ADMIN',
+            title: 'Solicitud de alta en Shaleta',
+            body: `${activeStudent.fullName} solicita ${planLabel} vía ${paymentMethodLabel(method)} (${refCode}).`,
+            kind: 'PLAN_CHANGE_STATUS',
+            senderRole: 'STUDENT',
+            senderName: activeStudent.fullName,
+            read: false,
+            createdAt: nowIso,
+          },
+          ...prev.notifications,
+        ],
+      }));
+
+      if (isAdminAuthenticated) savePaymentSubmissionToFirestore(submission).catch(() => {});
+      toast('Solicitud enviada. Laura activará tu tarifa Shaleta al validar el pago.', 'success');
+      return submission;
+    },
+    [activeStudent, isAdminAuthenticated, state.settings.pricing, toast]
   );
 
   const updateStudentHealth = useCallback(
@@ -453,14 +1004,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const refCode =
         args.referenceCode ||
         generatePaymentReference(args.targetType.slice(0, 5), args.studentName || activeStudent.fullName);
-      const isInstant = args.track === 'GATEWAY';
+      const isInstant = false; // Direct P2P Bizum / Cash / Bank Transfer always wait for Laura's validation
       const nowIso = new Date().toISOString();
       const ym = nowIso.slice(0, 7);
+      const effectiveUserId = args.userId ?? (role === 'VISITOR' ? undefined : activeStudent.id);
 
       const submission: PaymentSubmission = {
         id: refCode,
         referenceCode: refCode,
-        userId: args.userId ?? activeStudent.id,
+        userId: effectiveUserId,
         studentName: args.studentName ?? activeStudent.fullName,
         studentPhoneE164: args.studentPhone ?? activeStudent.phoneE164,
         targetType: args.targetType,
@@ -468,24 +1020,26 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         targetLabel: args.targetLabel,
         accountingMonth: ym,
         amountCents: args.amountCents,
-        track: args.track,
+        track: 'MANUAL_ASSISTED',
         method: args.method,
-        status: isInstant ? 'VERIFIED_PAID' : 'PENDING_VERIFICATION',
+        status: 'PENDING_VERIFICATION',
         whatsappReceiptSent: Boolean(args.whatsappSent),
         gatewayTxId: args.gatewayTxId,
         createdAt: nowIso,
-        verifiedAt: isInstant ? nowIso : undefined,
       };
 
       setState((prev) => {
         let nextSessions = prev.sessions;
         let nextEvents = prev.events;
         let nextStudents = prev.students;
-        let nextFinance = prev.financeEntries;
+        const nextFinance = prev.financeEntries;
+        const targetStudent = effectiveUserId
+          ? prev.students.find((s) => s.id === effectiveUserId)
+          : undefined;
 
         // If 5th-week / drop-in booking
         if (args.targetType === 'SHALETA_FIFTH_WEEK' || args.targetType === 'SHALETA_DROP_IN') {
-          const targetSid = args.userId ?? activeStudent.id;
+          const targetSid = effectiveUserId ?? `guest-${Date.now()}`;
           nextSessions = prev.sessions.map((s) => {
             if (s.id !== args.targetId) return s;
             const b = {
@@ -495,8 +1049,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               studentName: submission.studentName,
               bookingType: 'DROP_IN' as const,
               status: isInstant ? ('CONFIRMED' as const) : ('PENDING_VERIFICATION' as const),
-              hasInjuryAlert: Boolean(activeStudent.injuries),
-              injurySafetyNote: activeStudent.injuries,
+              hasInjuryAlert: Boolean(targetStudent?.injuries),
+              injurySafetyNote: targetStudent?.injuries ?? '',
               quotaConsumed: false,
               isFifthWeekDropIn: args.targetType === 'SHALETA_FIFTH_WEEK',
               paymentReference: refCode,
@@ -513,9 +1067,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         // If Shaleta monthly fee
-        if (args.targetType === 'SHALETA_MONTHLY') {
+        if (args.targetType === 'SHALETA_MONTHLY' && effectiveUserId) {
           nextStudents = prev.students.map((st) =>
-            st.id === (args.userId ?? activeStudent.id)
+            st.id === effectiveUserId
               ? { ...st, monthlyPaymentStatus: isInstant ? 'PAID' : 'PENDING_VERIFICATION' }
               : st
           );
@@ -532,31 +1086,62 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ) {
           nextEvents = prev.events.map((evt) => {
             if (evt.id !== args.targetId) return evt;
-            const existingP = evt.participants.find((p) => p.userId === (args.userId ?? activeStudent.id));
+            const existingP = evt.participants.find(
+              (p) =>
+                (effectiveUserId && p.userId === effectiveUserId) ||
+                (!effectiveUserId && p.phoneE164 && p.phoneE164 === submission.studentPhoneE164)
+            );
 
             if (args.isBalancePayment && existingP) {
               const prevB = evt.participantBilling[existingP.id];
               if (!prevB) return evt;
-              const updatedB = isInstant
-                ? {
-                    ...prevB,
-                    balancePaidCents: prevB.balancePaidCents + args.amountCents,
-                    balanceDueCents: Math.max(0, prevB.balanceDueCents - args.amountCents),
-                    paymentStatus: 'PAID' as const,
-                    paymentMethod: args.method,
-                    paymentReference: refCode,
-                  }
-                : {
-                    ...prevB,
-                    paymentStatus: 'PENDING_VERIFICATION' as const,
-                    paymentReference: refCode,
-                  };
               return {
                 ...evt,
                 participantBilling: {
                   ...evt.participantBilling,
-                  [existingP.id]: updatedB,
+                  [existingP.id]: {
+                    ...prevB,
+                    paymentStatus: 'PENDING_VERIFICATION' as const,
+                    paymentMethod: args.method,
+                    paymentReference: refCode,
+                  },
                 },
+              };
+            }
+
+            if (existingP && existingP.rosterStatus === 'INTERESTED') {
+              const totalAgreed = args.agreedPriceCents ?? evt.priceCents;
+              const prevB = evt.participantBilling[existingP.id];
+              const updatedB = {
+                participantId: existingP.id,
+                eventId: evt.id,
+                userId: existingP.userId,
+                agreedPriceCents: prevB?.agreedPriceCents ?? totalAgreed,
+                roomSupplementCents: prevB?.roomSupplementCents ?? 0,
+                depositPaidCents: prevB?.depositPaidCents ?? 0,
+                balancePaidCents: prevB?.balancePaidCents ?? 0,
+                refundedCents: prevB?.refundedCents ?? 0,
+                balanceDueCents: prevB?.agreedPriceCents ?? totalAgreed,
+                paymentStatus: 'PENDING_VERIFICATION' as const,
+                paymentTrack: 'MANUAL_ASSISTED' as const,
+                paymentMethod: args.method,
+                paymentReference: refCode,
+              };
+              return {
+                ...evt,
+                occupiedCount: evt.occupiedCount + 1,
+                pendingVerificationCount: evt.pendingVerificationCount + 1,
+                participants: evt.participants.map((p) =>
+                  p.id === existingP.id
+                    ? {
+                        ...p,
+                        fullName: submission.studentName,
+                        phoneE164: submission.studentPhoneE164,
+                        rosterStatus: 'PENDING_VERIFICATION' as const,
+                      }
+                    : p
+                ),
+                participantBilling: { ...evt.participantBilling, [existingP.id]: updatedB },
               };
             }
 
@@ -567,13 +1152,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             const newP: EventParticipantOp = {
               id: pid,
               eventId: evt.id,
-              userId: args.userId ?? activeStudent.id,
+              userId: effectiveUserId,
               fullName: submission.studentName,
               phoneE164: submission.studentPhoneE164,
-              rosterStatus: isInstant ? 'CONFIRMED' : 'PENDING_VERIFICATION',
-              hasInjuryAlert: Boolean(activeStudent.injuries),
-              injurySafetyNote: activeStudent.injuries,
-              dietaryIntolerances: args.dietaryIntolerances ?? activeStudent.dietaryIntolerances,
+              rosterStatus: 'PENDING_VERIFICATION',
+              hasInjuryAlert: Boolean(targetStudent?.injuries),
+              injurySafetyNote: targetStudent?.injuries ?? '',
+              dietaryIntolerances: args.dietaryIntolerances ?? targetStudent?.dietaryIntolerances ?? [],
               dietaryNotes: args.dietaryNotes ?? '',
               roomId: args.roomId,
               checkedIn: false,
@@ -586,57 +1171,23 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               userId: newP.userId,
               agreedPriceCents: totalAgreed,
               roomSupplementCents: 0,
-              depositPaidCents: isInstant ? args.amountCents : 0,
+              depositPaidCents: 0,
               balancePaidCents: 0,
               refundedCents: 0,
-              balanceDueCents: isInstant ? Math.max(0, totalAgreed - args.amountCents) : totalAgreed,
-              paymentStatus: isInstant
-                ? args.amountCents >= totalAgreed
-                  ? ('PAID' as const)
-                  : ('PARTIAL' as const)
-                : ('PENDING_VERIFICATION' as const),
-              paymentTrack: args.track,
+              balanceDueCents: totalAgreed,
+              paymentStatus: 'PENDING_VERIFICATION' as const,
+              paymentTrack: 'MANUAL_ASSISTED' as const,
               paymentMethod: args.method,
               paymentReference: refCode,
             };
             return {
               ...evt,
               occupiedCount: evt.occupiedCount + 1,
-              confirmedCount: evt.confirmedCount + (isInstant ? 1 : 0),
-              pendingVerificationCount: evt.pendingVerificationCount + (isInstant ? 0 : 1),
+              pendingVerificationCount: evt.pendingVerificationCount + 1,
               participants: [...evt.participants, newP],
               participantBilling: { ...evt.participantBilling, [pid]: newB },
             };
           });
-        }
-
-        if (isInstant) {
-          const modMap: Record<PaymentSubmission['targetType'], FinanceEntry['module']> = {
-            SHALETA_MONTHLY: 'SHALETA',
-            SHALETA_DROP_IN: 'SHALETA',
-            SHALETA_FIFTH_WEEK: 'SHALETA',
-            SUNDAY_INDOOR: 'SUNDAY_INDOOR',
-            SUNDAY_GALLECS: 'SUNDAY_GALLECS',
-            RETREAT_DEPOSIT: 'RETREAT',
-            RETREAT_BALANCE: 'RETREAT',
-            ARTE_Y_ASANA_DEPOSIT: 'ARTE_Y_ASANA',
-            ARTE_Y_ASANA_BALANCE: 'ARTE_Y_ASANA',
-          };
-          const newEntry: FinanceEntry = {
-            id: `fin-${Date.now()}`,
-            type: 'INCOME',
-            module: modMap[args.targetType],
-            category: args.targetType,
-            accountingMonth: ym,
-            accountingYear: new Date().getFullYear(),
-            amountCents: args.amountCents,
-            paymentStatus: 'PAID',
-            description: `${args.targetLabel} · ${submission.studentName}`,
-            sourceId: refCode,
-            createdAt: nowIso,
-          };
-          nextFinance = [newEntry, ...prev.financeEntries];
-          if (isAdminAuthenticated) saveFinanceEntryToFirestore(newEntry).catch(() => {});
         }
 
         return {
@@ -652,7 +1203,127 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (isAdminAuthenticated) savePaymentSubmissionToFirestore(submission).catch(() => {});
       return submission;
     },
-    [activeStudent, isAdminAuthenticated]
+    [activeStudent, isAdminAuthenticated, role]
+  );
+
+  const toggleSundayInterest = useCallback(
+    (
+      eventId: string,
+      guestInfo?: { fullName: string; phoneE164: string; email?: string; dietaryIntolerances?: string[] }
+    ) => {
+      let toastMsg = '';
+      let toastTone: 'calm' | 'success' | 'warning' = 'success';
+      setState((prev) => {
+        const evt = prev.events.find((e) => e.id === eventId);
+        if (!evt) return prev;
+
+        const isGuest = Boolean(guestInfo && (!guestInfo.phoneE164 || role === 'VISITOR'));
+        const userId = isGuest ? undefined : activeStudent.id;
+        const phone = guestInfo?.phoneE164?.trim() || activeStudent.phoneE164;
+        const fullName = guestInfo?.fullName?.trim() || activeStudent.fullName;
+
+        const existing = evt.participants.find(
+          (p) =>
+            (userId && p.userId === userId) ||
+            (phone && p.phoneE164 === phone && p.rosterStatus !== 'CANCELLED' && p.rosterStatus !== 'TRANSFERRED_OUT')
+        );
+
+        if (existing && existing.rosterStatus !== 'INTERESTED') {
+          toastMsg = 'Ya tienes una plaza registrada en este domingo.';
+          toastTone = 'calm';
+          return prev;
+        }
+
+        let nextParticipants: EventParticipantOp[];
+        const nextBilling = { ...evt.participantBilling };
+        let nextNotifs = prev.notifications;
+        let nextStatus = evt.status;
+
+        if (existing && existing.rosterStatus === 'INTERESTED') {
+          nextParticipants = evt.participants.filter((p) => p.id !== existing.id);
+          delete nextBilling[existing.id];
+          toastMsg = 'Has retirado tu interés en este domingo.';
+          toastTone = 'calm';
+        } else {
+          const pid = `p-int-${Date.now()}`;
+          const newP: EventParticipantOp = {
+            id: pid,
+            eventId: evt.id,
+            userId,
+            fullName,
+            phoneE164: phone,
+            rosterStatus: 'INTERESTED',
+            hasInjuryAlert: Boolean(!isGuest && activeStudent.injuries),
+            injurySafetyNote: !isGuest ? activeStudent.injuries : '',
+            dietaryIntolerances:
+              guestInfo?.dietaryIntolerances ?? (!isGuest ? activeStudent.dietaryIntolerances : []),
+            dietaryNotes: guestInfo?.email ? `Email: ${guestInfo.email}` : '',
+            checkedIn: false,
+            transferCount: 0,
+            createdAt: new Date().toISOString(),
+          };
+          nextParticipants = [...evt.participants, newP];
+          nextBilling[pid] = {
+            participantId: pid,
+            eventId: evt.id,
+            userId,
+            agreedPriceCents: evt.priceCents,
+            roomSupplementCents: 0,
+            depositPaidCents: 0,
+            balancePaidCents: 0,
+            refundedCents: 0,
+            balanceDueCents: evt.priceCents,
+            paymentStatus: 'UPCOMING',
+          };
+          toastMsg = '¡Apuntada como interesada! Te avisaremos cuando se alcance el mínimo.';
+          toastTone = 'success';
+        }
+
+        const quorumCount = nextParticipants.filter(
+          (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'INTERESTED'
+        ).length;
+
+        if (quorumCount >= evt.minParticipants && evt.status !== 'CANCELLED' && evt.status !== 'COMPLETED') {
+          nextStatus = 'QUORUM_MET';
+          if (evt.status !== 'QUORUM_MET') {
+            nextNotifs = [
+              {
+                id: `not-quorum-${Date.now()}`,
+                recipientScope: 'ALL_STUDENTS',
+                title: `¡Mínimo alcanzado! · ${evt.title}`,
+                body: `Ya somos ${quorumCount} interesadas/confirmadas (mín. ${evt.minParticipants}). El pago ahora es obligatorio para confirmar tu plaza.`,
+                kind: 'QUORUM_ALERT',
+                senderRole: 'ADMIN',
+                senderName: prev.settings.founderName,
+                read: false,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.notifications,
+            ];
+            toastMsg = `¡Quórum alcanzado (${quorumCount}/${evt.minParticipants})! El pago ya es obligatorio para confirmar.`;
+          }
+        } else if (evt.status === 'QUORUM_MET' && quorumCount < evt.minParticipants) {
+          nextStatus = 'OPEN';
+        }
+
+        return {
+          ...prev,
+          events: prev.events.map((e) =>
+            e.id === eventId
+              ? {
+                  ...e,
+                  status: nextStatus,
+                  participants: nextParticipants,
+                  participantBilling: nextBilling,
+                }
+              : e
+          ),
+          notifications: nextNotifs,
+        };
+      });
+      if (toastMsg) toast(toastMsg, toastTone);
+    },
+    [activeStudent, role, toast]
   );
 
   const notifySundayAbsenceNoRefund = useCallback(
@@ -856,7 +1527,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let thuIdx = 0;
 
       for (let d = 1; d <= daysInMonth; d++) {
-        const dt = new Date(targetYear, targetMonth, d);
+        const dt = new Date(targetYear, targetMonth, d, 12, 0, 0);
         const dow = dt.getDay();
         if (dow !== 2 && dow !== 4) continue;
         const dateKey = `${targetYear}-${pad(targetMonth + 1)}-${pad(d)}`;
@@ -882,7 +1553,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 sessionId: dateKey,
                 studentId: st.id,
                 studentName: st.fullName,
-                studentPhoneE164: st.phoneE164,
                 bookingType: st.plan,
                 status: 'CONFIRMED' as const,
                 hasInjuryAlert: Boolean(st.injuries),
@@ -899,26 +1569,331 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           dayOfWeek: weekday,
           startTime: prev.settings.regularSchedule.startTime,
           endTime: '21:00',
-          coachId: 'coach-laura',
+          durationHours: 1,
+          coachId: 'admin-laura',
           coachName: prev.settings.founderName,
           capacity: prev.settings.regularSchedule.capacity,
           occupiedCount: bookings.length,
           confirmedCount: bookings.length,
           pendingVerificationCount: 0,
           status: 'SCHEDULED',
-          notes: isFifth ? '5ª semana del mes · clase suelta opcional (10 €)' : 'Práctica regular Shaleta',
+          notes: isFifth ? '5ª semana del mes · sesión extra opcional (10 €)' : 'Práctica regular Shaleta',
           bookings,
         });
       }
 
       if (created.length === 0) return prev;
+      const nextSessions = [...prev.sessions, ...created].sort((a, b) =>
+        a.dateKey.localeCompare(b.dateKey)
+      );
+      const nextFinance = syncAutoRoomCostEntry(
+        nextSessions,
+        prev.settings.closures,
+        ym,
+        prev.settings.hourlyRoomCostCents,
+        prev.financeEntries
+      );
       return {
         ...prev,
-        sessions: [...prev.sessions, ...created].sort((a, b) => a.dateKey.localeCompare(b.dateKey)),
+        sessions: nextSessions,
+        financeEntries: nextFinance,
       };
     });
     toast('Sesiones Martes y Jueves del mes siguiente generadas.', 'success');
   }, [toast]);
+
+  const generateYearSessions = useCallback(
+    (year: number) => {
+      let createdCount = 0;
+      setState((prev) => {
+        const entries = getYearTuesThurs(year);
+        const closureSet = new Set(prev.settings.closures);
+        const existingDates = new Set(prev.sessions.map((s) => s.dateKey));
+        const countByMonthWeekday: Record<string, number> = {};
+        const created: RegularSession[] = [];
+
+        for (const item of entries) {
+          const counterKey = `${item.monthKey}-${item.dayOfWeek}`;
+          const occurrence = (countByMonthWeekday[counterKey] ?? 0) + 1;
+          countByMonthWeekday[counterKey] = occurrence;
+
+          if (closureSet.has(item.dateKey) || existingDates.has(item.dateKey)) {
+            continue;
+          }
+          const isFifth = occurrence > 4;
+          created.push({
+            id: item.dateKey,
+            dateKey: item.dateKey,
+            billingMonth: item.monthKey,
+            dayOfWeek: item.dayOfWeek,
+            startTime: prev.settings.regularSchedule.startTime,
+            endTime: '21:00',
+            durationHours: 1,
+            coachId: 'admin-laura',
+            coachName: prev.settings.founderName,
+            capacity: prev.settings.regularSchedule.capacity,
+            occupiedCount: 0,
+            confirmedCount: 0,
+            pendingVerificationCount: 0,
+            status: 'SCHEDULED',
+            notes: isFifth ? '5ª semana del mes · sesión extra opcional (10 €)' : 'Práctica regular Shaleta',
+            bookings: [],
+          });
+        }
+
+        createdCount = created.length;
+        const nextSessions =
+          created.length > 0
+            ? [...prev.sessions, ...created].sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+            : prev.sessions;
+        const nextSettings: StudioSettings = {
+          ...prev.settings,
+          calendarYear: year,
+          updatedAt: new Date().toISOString(),
+        };
+        const currentMonth = new Date().toISOString().slice(0, 7);
+        const nextFinance = syncAutoRoomCostEntry(
+          nextSessions,
+          nextSettings.closures,
+          currentMonth,
+          nextSettings.hourlyRoomCostCents,
+          prev.financeEntries
+        );
+        if (isAdminAuthenticated) saveStudioSettingsToFirestore(nextSettings).catch(() => {});
+        return {
+          ...prev,
+          settings: nextSettings,
+          sessions: nextSessions,
+          financeEntries: nextFinance,
+        };
+      });
+      toast(
+        createdCount > 0
+          ? `Calendario ${year} generado (${createdCount} sesiones Martes/Jueves).`
+          : `Calendario ${year} actualizado (sin fechas nuevas).`,
+        'success'
+      );
+    },
+    [isAdminAuthenticated, toast]
+  );
+
+  const toggleHolidayDate = useCallback(
+    (dateKey: string) => {
+      let becameHoliday = false;
+      setState((prev) => {
+        const exists = prev.settings.closures.includes(dateKey);
+        becameHoliday = !exists;
+        const nextClosures = exists
+          ? prev.settings.closures.filter((d) => d !== dateKey)
+          : [...prev.settings.closures, dateKey].sort();
+
+        const hasSession = prev.sessions.some((s) => s.dateKey === dateKey);
+        let nextSessions: RegularSession[];
+
+        if (hasSession) {
+          nextSessions = prev.sessions.map((s) => {
+            if (s.dateKey !== dateKey) return s;
+            if (becameHoliday) {
+              return {
+                ...s,
+                status: 'CANCELLED_HOLIDAY' as const,
+                notes: 'Festivo · Estudio cerrado',
+              };
+            }
+            return {
+              ...s,
+              status: s.status === 'CANCELLED_HOLIDAY' ? ('SCHEDULED' as const) : s.status,
+              notes:
+                s.status === 'CANCELLED_HOLIDAY' ? 'Práctica regular Shaleta' : s.notes,
+            };
+          });
+        } else if (!becameHoliday) {
+          const dt = new Date(`${dateKey}T12:00:00`);
+          const dow = dt.getDay();
+          if (dow === 2 || dow === 4) {
+            const created: RegularSession = {
+              id: dateKey,
+              dateKey,
+              billingMonth: dateKey.slice(0, 7),
+              dayOfWeek: dow === 2 ? 'TUE' : 'THU',
+              startTime: prev.settings.regularSchedule.startTime,
+              endTime: '21:00',
+              durationHours: 1,
+              coachId: 'admin-laura',
+              coachName: prev.settings.founderName,
+              capacity: prev.settings.regularSchedule.capacity,
+              occupiedCount: 0,
+              confirmedCount: 0,
+              pendingVerificationCount: 0,
+              status: 'SCHEDULED',
+              notes: 'Práctica regular Shaleta',
+              bookings: [],
+            };
+            nextSessions = [...prev.sessions, created].sort((a, b) =>
+              a.dateKey.localeCompare(b.dateKey)
+            );
+          } else {
+            nextSessions = prev.sessions;
+          }
+        } else {
+          nextSessions = prev.sessions;
+        }
+
+        const nextSettings: StudioSettings = {
+          ...prev.settings,
+          closures: nextClosures,
+          updatedAt: new Date().toISOString(),
+        };
+        const nextFinance = syncAutoRoomCostEntry(
+          nextSessions,
+          nextClosures,
+          dateKey.slice(0, 7),
+          nextSettings.hourlyRoomCostCents,
+          prev.financeEntries
+        );
+        if (isAdminAuthenticated) saveStudioSettingsToFirestore(nextSettings).catch(() => {});
+
+        return {
+          ...prev,
+          settings: nextSettings,
+          sessions: nextSessions,
+          financeEntries: nextFinance,
+        };
+      });
+      toast(
+        becameHoliday
+          ? `Festivo marcado (${formatHumanDate(dateKey)}). Coste de sala actualizado.`
+          : `Festivo retirado (${formatHumanDate(dateKey)}). Sesión y coste actualizados.`,
+        becameHoliday ? 'warning' : 'success'
+      );
+    },
+    [isAdminAuthenticated, toast]
+  );
+
+  const addExtraRegularSession = useCallback(
+    (dateKey: string, startTime: string, endTime: string, coachId?: string) => {
+      setState((prev) => {
+        const durationHours = computeDurationHours(startTime, endTime);
+        const dayOfWeek = weekdayCodeFromDateKey(dateKey, 'TUE');
+        const resolvedCoachId = coachId || 'admin-laura';
+        const coachName = resolveCoachDisplayName(
+          resolvedCoachId,
+          prev.settings.founderName,
+          prev.students
+        );
+        const idTaken = prev.sessions.some((s) => s.id === dateKey);
+        const sessionId = idTaken
+          ? `${dateKey}-${startTime.replace(':', '')}`
+          : dateKey;
+
+        const newSession: RegularSession = {
+          id: prev.sessions.some((s) => s.id === sessionId)
+            ? `${sessionId}-${Date.now().toString().slice(-4)}`
+            : sessionId,
+          dateKey,
+          billingMonth: dateKey.slice(0, 7),
+          dayOfWeek,
+          startTime,
+          endTime,
+          durationHours,
+          coachId: resolvedCoachId,
+          coachName,
+          capacity: prev.settings.regularSchedule.capacity,
+          occupiedCount: 0,
+          confirmedCount: 0,
+          pendingVerificationCount: 0,
+          status: 'SCHEDULED',
+          notes: `Sesión extra Shaleta (${durationHours} h)`,
+          bookings: [],
+        };
+
+        const nextSessions = [...prev.sessions, newSession].sort(
+          (a, b) => a.dateKey.localeCompare(b.dateKey) || a.startTime.localeCompare(b.startTime)
+        );
+        const nextFinance = syncAutoRoomCostEntry(
+          nextSessions,
+          prev.settings.closures,
+          dateKey.slice(0, 7),
+          prev.settings.hourlyRoomCostCents,
+          prev.financeEntries
+        );
+        return {
+          ...prev,
+          sessions: nextSessions,
+          financeEntries: nextFinance,
+        };
+      });
+      toast(`Sesión extra añadida (${formatHumanDate(dateKey)}) y coste de sala actualizado.`, 'success');
+    },
+    [toast]
+  );
+
+  const updateSessionLogistics = useCallback(
+    (
+      sessionId: string,
+      patch: { coachId?: string; coachName?: string; extraMaterial?: string[]; notifyAttendees?: boolean }
+    ) => {
+      setState((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        if (!target) return prev;
+
+        const nextCoachId = patch.coachId ?? target.coachId;
+        const nextCoachName =
+          patch.coachName ??
+          (patch.coachId
+            ? resolveCoachDisplayName(patch.coachId, prev.settings.founderName, prev.students)
+            : target.coachName);
+        const nextMaterial =
+          patch.extraMaterial !== undefined ? patch.extraMaterial : target.extraMaterial;
+
+        const nextSessions = prev.sessions.map((s) =>
+          s.id === sessionId
+            ? {
+                ...s,
+                coachId: nextCoachId,
+                coachName: nextCoachName,
+                extraMaterial: nextMaterial,
+              }
+            : s
+        );
+
+        let nextNotifs = prev.notifications;
+        if (patch.notifyAttendees) {
+          const matText =
+            nextMaterial && nextMaterial.length > 0
+              ? ` Material necesario: ${nextMaterial.join(', ')}.`
+              : '';
+          nextNotifs = [
+            {
+              id: `notif-log-${Date.now()}`,
+              recipientScope: 'ALL_STUDENTS',
+              title: `Logística actualizada · ${formatHumanDate(target.dateKey)}`,
+              body: `Imparte: ${nextCoachName} (${target.startTime}–${target.endTime}).${matText}`,
+              kind: 'GROUP_ANNOUNCEMENT',
+              senderRole: 'ADMIN',
+              senderName: prev.settings.founderName,
+              read: false,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.notifications,
+          ];
+        }
+
+        return {
+          ...prev,
+          sessions: nextSessions,
+          notifications: nextNotifs,
+        };
+      });
+      toast(
+        patch.notifyAttendees
+          ? 'Logística guardada y aviso enviado a las asistentes.'
+          : 'Logística de la sesión actualizada.',
+        'success'
+      );
+    },
+    [toast]
+  );
 
   const rescheduleRegularSession = useCallback(
     (
@@ -929,6 +1904,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const target = prev.sessions.find((s) => s.id === sessionId);
         if (!target) return prev;
         const nextDayOfWeek = weekdayCodeFromDateKey(patch.dateKey, target.dayOfWeek);
+        const nextDuration = computeDurationHours(patch.startTime, patch.endTime);
         const updatedSessions = prev.sessions
           .map((s) =>
             s.id === sessionId
@@ -939,12 +1915,32 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   dayOfWeek: nextDayOfWeek,
                   startTime: patch.startTime,
                   endTime: patch.endTime,
+                  durationHours: nextDuration,
                   notes: patch.notes,
                   status: s.status === 'CANCELLED_STUDIO' ? ('SCHEDULED' as const) : s.status,
                 }
               : s
           )
           .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+        const oldYm = target.dateKey.slice(0, 7);
+        const newYm = patch.dateKey.slice(0, 7);
+        let nextFinance = syncAutoRoomCostEntry(
+          updatedSessions,
+          prev.settings.closures,
+          oldYm,
+          prev.settings.hourlyRoomCostCents,
+          prev.financeEntries
+        );
+        if (newYm !== oldYm) {
+          nextFinance = syncAutoRoomCostEntry(
+            updatedSessions,
+            prev.settings.closures,
+            newYm,
+            prev.settings.hourlyRoomCostCents,
+            nextFinance
+          );
+        }
 
         const nextNotifs = patch.notifyAll
           ? [
@@ -966,6 +1962,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return {
           ...prev,
           sessions: updatedSessions,
+          financeEntries: nextFinance,
           notifications: nextNotifs,
         };
       });
@@ -999,6 +1996,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             : s
         );
 
+        const nextFinance = syncAutoRoomCostEntry(
+          updatedSessions,
+          prev.settings.closures,
+          target.dateKey.slice(0, 7),
+          prev.settings.hourlyRoomCostCents,
+          prev.financeEntries
+        );
+
         const nextNotifs = notifyAll
           ? [
               {
@@ -1023,6 +2028,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return {
           ...prev,
           sessions: updatedSessions,
+          financeEntries: nextFinance,
           notifications: nextNotifs,
         };
       });
@@ -1056,37 +2062,40 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const sendBatchPaymentReminders = useCallback(() => {
-    let count = 0;
-    setState((prev) => {
-      const pending = prev.students.filter(
-        (s) => s.active && s.plan !== 'DROP_IN' && s.monthlyPaymentStatus !== 'PAID'
-      );
-      count = pending.length;
-      if (count === 0) return prev;
-      const nowIso = new Date().toISOString();
-      const updatedStudents = prev.students.map((s) =>
-        s.active && s.plan !== 'DROP_IN' && s.monthlyPaymentStatus !== 'PAID'
-          ? { ...s, monthlyPaymentStatus: 'REMINDER_SENT' as const }
-          : s
-      );
-      const batchNotif: AppNotification = {
-        id: `notif-batch-${Date.now()}`,
-        recipientScope: 'ALL_STUDENTS',
-        title: 'Recordatorio de cuota mensual · Shaleta',
-        body: `Última semana del mes: recuerda abonar tu cuota del próximo mes por Bizum (${prev.settings.bizumPhone}) o transferencia indicando tu nombre.`,
-        kind: 'PAYMENT_REMINDER',
-        senderRole: 'ADMIN',
-        senderName: prev.settings.founderName,
-        read: false,
-        createdAt: nowIso,
-      };
-      return {
-        ...prev,
-        students: updatedStudents,
-        notifications: [batchNotif, ...prev.notifications],
-      };
-    });
+    const pending = state.students.filter(
+      (s) =>
+        s.active &&
+        (s.plan === 'PLAN_1_DAY' || s.plan === 'PLAN_2_DAYS') &&
+        s.monthlyPaymentStatus !== 'PAID'
+    );
+    const count = pending.length;
     if (count > 0) {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const updatedStudents = prev.students.map((s) =>
+          s.active &&
+          (s.plan === 'PLAN_1_DAY' || s.plan === 'PLAN_2_DAYS') &&
+          s.monthlyPaymentStatus !== 'PAID'
+            ? { ...s, monthlyPaymentStatus: 'REMINDER_SENT' as const, reminderSentAt: nowIso }
+            : s
+        );
+        const batchNotif: AppNotification = {
+          id: `notif-batch-${Date.now()}`,
+          recipientScope: 'ALL_STUDENTS',
+          title: 'Recordatorio de cuota mensual · Shaleta',
+          body: `Última semana del mes: recuerda abonar tu cuota del próximo mes por Bizum (${prev.settings.bizumPhone}), efectivo o transferencia indicando tu nombre.`,
+          kind: 'PAYMENT_REMINDER',
+          senderRole: 'ADMIN',
+          senderName: prev.settings.founderName,
+          read: false,
+          createdAt: nowIso,
+        };
+        return {
+          ...prev,
+          students: updatedStudents,
+          notifications: [batchNotif, ...prev.notifications],
+        };
+      });
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         new Notification('Recordatorio de cuota · Shaleta', {
           body: `Enviado aviso a ${count} alumnas pendientes.`,
@@ -1098,7 +2107,84 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toast('Todas las alumnas activas están al día de pago.', 'calm');
     }
     return count;
-  }, [toast]);
+  }, [state.students, toast]);
+
+  const triggerMondayAutoReminders = useCallback(() => {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const pending = state.students.filter(
+      (s) =>
+        s.active &&
+        (s.plan === 'PLAN_1_DAY' || s.plan === 'PLAN_2_DAYS') &&
+        s.monthlyPaymentStatus !== 'PAID'
+    );
+    const count = pending.length;
+
+    setState((prev) => {
+      const nextSettings: StudioSettings = {
+        ...prev.settings,
+        lastAutoReminderMonth: currentMonth,
+        updatedAt: nowIso,
+      };
+      if (isAdminAuthenticated) saveStudioSettingsToFirestore(nextSettings).catch(() => {});
+
+      if (count === 0) {
+        return { ...prev, settings: nextSettings };
+      }
+
+      const pendingIds = new Set(pending.map((p) => p.id));
+      const updatedStudents = prev.students.map((s) =>
+        pendingIds.has(s.id)
+          ? { ...s, monthlyPaymentStatus: 'REMINDER_SENT' as const, reminderSentAt: nowIso }
+          : s
+      );
+      const reminderNotifs: AppNotification[] = pending.map((st, idx) => ({
+        id: `notif-mon-${Date.now()}-${idx}`,
+        recipientScope: 'STUDENT' as const,
+        recipientId: st.id,
+        title: 'Lunes de última semana · Cuota Shaleta',
+        body: `Hola ${st.fullName.split(' ')[0]}, recuerda abonar tu cuota del próximo mes por Bizum (${prev.settings.bizumPhone}), efectivo o transferencia.`,
+        kind: 'PAYMENT_REMINDER' as const,
+        senderRole: 'ADMIN' as const,
+        senderName: prev.settings.founderName,
+        read: false,
+        createdAt: nowIso,
+      }));
+      return {
+        ...prev,
+        settings: nextSettings,
+        students: updatedStudents,
+        notifications: [...reminderNotifs, ...prev.notifications],
+      };
+    });
+
+    if (count > 0) {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('Recordatorio mensual automático · Shaleta', {
+          body: `Aviso del lunes de última semana enviado a ${count} alumnas pendientes.`,
+          icon: '/images/shaleta-logo-transparent.png',
+        });
+      }
+      toast(`Recordatorio automático enviado a ${count} alumnas pendientes.`, 'success');
+    } else {
+      toast('Todas las alumnas de Shaleta están al día de pago.', 'calm');
+    }
+    return count;
+  }, [isAdminAuthenticated, state.students, toast]);
+
+  useEffect(() => {
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    if (
+      isLastMondayOfMonth(now) &&
+      state.settings.lastAutoReminderMonth !== currentMonth &&
+      autoReminderFiredRef.current !== currentMonth
+    ) {
+      autoReminderFiredRef.current = currentMonth;
+      triggerMondayAutoReminders();
+    }
+  }, [state.settings.lastAutoReminderMonth, triggerMondayAutoReminders]);
 
   const convertInquiryToStudent = useCallback(
     (inquiryId: string) => {
@@ -1258,13 +2344,69 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         let nextStudents = prev.students;
         let nextSessions = prev.sessions;
         let nextEvents = prev.events;
+        let nextNotifs = prev.notifications;
 
         if (sub.targetType === 'SHALETA_MONTHLY') {
-          nextStudents = prev.students.map((st) =>
-            st.id === sub.targetId || st.id === sub.userId
-              ? { ...st, monthlyPaymentStatus: approve ? ('PAID' as const) : ('REMINDER_SENT' as const) }
-              : st
-          );
+          const welcomeNotifs: AppNotification[] = [];
+          nextStudents = prev.students.map((st) => {
+            if (st.id !== sub.targetId && st.id !== sub.userId) return st;
+            if (!approve) {
+              return { ...st, monthlyPaymentStatus: 'REMINDER_SENT' as const };
+            }
+            if (st.plan === 'NONE' && st.requestedPlan) {
+              const nextPlan = st.requestedPlan;
+              const nextDays: Weekday[] =
+                st.requestedDays && st.requestedDays.length > 0
+                  ? st.requestedDays
+                  : nextPlan === 'PLAN_2_DAYS'
+                    ? ['TUE', 'THU']
+                    : ['TUE'];
+              const nextPrice =
+                nextPlan === 'PLAN_2_DAYS'
+                  ? prev.settings.pricing.plan2DaysCents
+                  : nextPlan === 'PLAN_1_DAY'
+                    ? prev.settings.pricing.plan1DayCents
+                    : prev.settings.pricing.dropInCents;
+              const daysLabel =
+                nextDays.length === 2
+                  ? 'Martes y Jueves'
+                  : nextDays[0] === 'THU'
+                    ? 'Jueves'
+                    : 'Martes';
+
+              welcomeNotifs.push({
+                id: `not-wel-${Date.now()}-${st.id}`,
+                recipientScope: 'STUDENT',
+                recipientId: st.id,
+                title: '¡Bienvenida a Shaleta!',
+                body: `Tu pago por ${paymentMethodLabel(sub.method)} ha sido confirmado. Ya tienes activa tu plaza (${daysLabel}) y puedes reservar tus sesiones.`,
+                kind: 'PLAN_CHANGE_STATUS',
+                senderRole: 'ADMIN',
+                senderName: prev.settings.founderName,
+                read: false,
+                createdAt: nowIso,
+              });
+
+              return {
+                ...st,
+                plan: nextPlan,
+                assignedDays: nextDays,
+                monthlyPriceCents: nextPrice,
+                monthlyPaymentStatus: 'PAID' as const,
+                monthlyPaymentMonth: sub.accountingMonth || nowIso.slice(0, 7),
+                requestedPlan: undefined,
+                requestedDays: undefined,
+              };
+            }
+            return {
+              ...st,
+              monthlyPaymentStatus: 'PAID' as const,
+              monthlyPaymentMonth: sub.accountingMonth || st.monthlyPaymentMonth,
+            };
+          });
+          if (welcomeNotifs.length > 0) {
+            nextNotifs = [...welcomeNotifs, ...nextNotifs];
+          }
         }
 
         if (sub.targetType === 'SHALETA_FIFTH_WEEK' || sub.targetType === 'SHALETA_DROP_IN') {
@@ -1287,6 +2429,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         if (sub.targetId) {
+          const isBalance = sub.targetType.endsWith('_BALANCE');
           nextEvents = prev.events.map((evt) => {
             if (evt.id !== sub.targetId) return evt;
             const part = evt.participants.find(
@@ -1294,33 +2437,76 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             );
             if (!part) return evt;
             const b = evt.participantBilling[part.id];
+            const nextParticipants = evt.participants.map((p) =>
+              p.id === part.id
+                ? {
+                    ...p,
+                    rosterStatus: approve
+                      ? ('CONFIRMED' as const)
+                      : isBalance
+                        ? p.rosterStatus
+                        : ('CANCELLED' as const),
+                  }
+                : p
+            );
+            const nextConfirmed = evt.confirmedCount + (approve && !isBalance ? 1 : 0);
+            const nextPending = Math.max(0, evt.pendingVerificationCount - (isBalance ? 0 : 1));
+            const nextOccupied =
+              approve || isBalance ? evt.occupiedCount : Math.max(0, evt.occupiedCount - 1);
+
+            let nextStatus = evt.status;
+            if (approve && (evt.kind === 'SUNDAY_INDOOR' || evt.kind === 'SUNDAY_GALLECS')) {
+              const quorumCount = nextParticipants.filter(
+                (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'INTERESTED'
+              ).length;
+              if (quorumCount >= evt.minParticipants && evt.status === 'OPEN') {
+                nextStatus = 'QUORUM_MET';
+              }
+            }
+
             return {
               ...evt,
-              occupiedCount: approve ? evt.occupiedCount : Math.max(0, evt.occupiedCount - 1),
-              confirmedCount: evt.confirmedCount + (approve ? 1 : 0),
-              pendingVerificationCount: Math.max(0, evt.pendingVerificationCount - 1),
-              participants: evt.participants.map((p) =>
-                p.id === part.id
-                  ? { ...p, rosterStatus: approve ? 'CONFIRMED' : 'CANCELLED' }
-                  : p
-              ),
+              status: nextStatus,
+              occupiedCount: nextOccupied,
+              confirmedCount: nextConfirmed,
+              pendingVerificationCount: nextPending,
+              participants: nextParticipants,
               participantBilling: b
                 ? {
                     ...evt.participantBilling,
                     [part.id]: approve
-                      ? {
-                          ...b,
-                          depositPaidCents: b.depositPaidCents + sub.amountCents,
-                          balanceDueCents: Math.max(
-                            0,
-                            b.agreedPriceCents + b.roomSupplementCents - b.depositPaidCents - b.balancePaidCents - sub.amountCents
-                          ),
-                          paymentStatus:
-                            b.depositPaidCents + sub.amountCents >= b.agreedPriceCents
-                              ? 'PAID'
-                              : 'PARTIAL',
-                        }
-                      : { ...b, paymentStatus: 'REJECTED' },
+                      ? isBalance
+                        ? {
+                            ...b,
+                            balancePaidCents: b.balancePaidCents + sub.amountCents,
+                            balanceDueCents: Math.max(
+                              0,
+                              b.agreedPriceCents +
+                                b.roomSupplementCents -
+                                b.depositPaidCents -
+                                (b.balancePaidCents + sub.amountCents)
+                            ),
+                            paymentMethod: sub.method,
+                            paymentStatus: 'PAID' as const,
+                          }
+                        : {
+                            ...b,
+                            depositPaidCents: b.depositPaidCents + sub.amountCents,
+                            balanceDueCents: Math.max(
+                              0,
+                              b.agreedPriceCents +
+                                b.roomSupplementCents -
+                                (b.depositPaidCents + sub.amountCents) -
+                                b.balancePaidCents
+                            ),
+                            paymentMethod: sub.method,
+                            paymentStatus:
+                              b.depositPaidCents + b.balancePaidCents + sub.amountCents >=
+                              b.agreedPriceCents + b.roomSupplementCents
+                                ? ('PAID' as const)
+                                : ('PARTIAL' as const),
+                          }
+                      : { ...b, paymentStatus: 'REJECTED' as const },
                   }
                 : evt.participantBilling,
             };
@@ -1350,7 +2536,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               accountingYear: parsedYear,
               amountCents: sub.amountCents,
               paymentStatus: 'PAID',
-              description: `Verificado · ${sub.targetLabel} (${sub.studentName})`,
+              paymentMethod: sub.method,
+              description: `Verificado (${paymentMethodLabel(sub.method)}) · ${sub.targetLabel} (${sub.studentName})`,
               sourceId: refCode,
               createdAt: nowIso,
             }
@@ -1370,10 +2557,111 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           sessions: nextSessions,
           paymentSubmissions: nextSubs,
           events: nextEvents,
+          notifications: nextNotifs,
           financeEntries: nextFinance,
         };
       });
-      toast(approve ? 'Cobro verificado y contabilizado en Finanzas.' : 'Solicitud rechazada y plaza liberada.', approve ? 'success' : 'warning');
+      toast(
+        approve
+          ? 'Cobro verificado y contabilizado en Finanzas.'
+          : 'Solicitud rechazada y plaza liberada.',
+        approve ? 'success' : 'warning'
+      );
+    },
+    [isAdminAuthenticated, toast]
+  );
+
+  const markStudentPaidAdmin = useCallback(
+    (studentId: string, method: PaymentMethod) => {
+      setState((prev) => {
+        const target = prev.students.find((s) => s.id === studentId);
+        if (!target) return prev;
+        const nowIso = new Date().toISOString();
+        const month = target.monthlyPaymentMonth || nowIso.slice(0, 7);
+
+        let nextPlan = target.plan;
+        let nextDays = target.assignedDays;
+        let nextPrice = target.monthlyPriceCents;
+        let upgraded = false;
+
+        if (target.plan === 'NONE' && target.requestedPlan) {
+          upgraded = true;
+          nextPlan = target.requestedPlan;
+          nextDays =
+            target.requestedDays && target.requestedDays.length > 0
+              ? target.requestedDays
+              : nextPlan === 'PLAN_2_DAYS'
+                ? ['TUE', 'THU']
+                : ['TUE'];
+          nextPrice =
+            nextPlan === 'PLAN_2_DAYS'
+              ? prev.settings.pricing.plan2DaysCents
+              : prev.settings.pricing.plan1DayCents;
+        } else if (nextPrice <= 0) {
+          nextPrice =
+            nextPlan === 'PLAN_2_DAYS'
+              ? prev.settings.pricing.plan2DaysCents
+              : nextPlan === 'PLAN_1_DAY'
+                ? prev.settings.pricing.plan1DayCents
+                : prev.settings.pricing.dropInCents;
+        }
+
+        const updatedStudent: StudentRecord = {
+          ...target,
+          plan: nextPlan,
+          assignedDays: nextDays,
+          monthlyPriceCents: nextPrice,
+          monthlyPaymentStatus: 'PAID',
+          monthlyPaymentMonth: month,
+          ...(upgraded ? { requestedPlan: undefined, requestedDays: undefined } : {}),
+        };
+
+        const finId = `fin-stu-${studentId}-${month}`;
+        const entry: FinanceEntry = {
+          id: finId,
+          type: 'INCOME',
+          module: 'SHALETA',
+          category: 'CUOTA_ALUMNA',
+          accountingMonth: month,
+          accountingYear: Number(month.slice(0, 4)) || new Date().getFullYear(),
+          amountCents: nextPrice,
+          paymentStatus: 'PAID',
+          paymentMethod: method,
+          description: `Cuota ${target.fullName} (${month}) · ${paymentMethodLabel(method)}`,
+          sourceId: studentId,
+          createdAt: nowIso,
+        };
+        if (isAdminAuthenticated) saveFinanceEntryToFirestore(entry).catch(() => {});
+
+        const nextNotifs = upgraded
+          ? [
+              {
+                id: `not-wel-${Date.now()}-${studentId}`,
+                recipientScope: 'STUDENT' as const,
+                recipientId: studentId,
+                title: '¡Bienvenida a Shaleta!',
+                body: `Tu pago por ${paymentMethodLabel(method)} está confirmado. Tu tarifa ya está activa.`,
+                kind: 'PLAN_CHANGE_STATUS' as const,
+                senderRole: 'ADMIN' as const,
+                senderName: prev.settings.founderName,
+                read: false,
+                createdAt: nowIso,
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+
+        const exists = prev.financeEntries.some((f) => f.id === finId);
+        return {
+          ...prev,
+          students: prev.students.map((s) => (s.id === studentId ? updatedStudent : s)),
+          financeEntries: exists
+            ? prev.financeEntries.map((f) => (f.id === finId ? entry : f))
+            : [entry, ...prev.financeEntries],
+          notifications: nextNotifs,
+        };
+      });
+      toast(`Cuota marcada como pagada (${paymentMethodLabel(method)}).`, 'success');
     },
     [isAdminAuthenticated, toast]
   );
@@ -1467,6 +2755,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const month = updated.monthlyPaymentMonth || new Date().toISOString().slice(0, 7);
           const finId = `fin-stu-${studentId}-${month}`;
           const isPaid = patch.monthlyPaymentStatus === 'PAID';
+          const existingFin = prev.financeEntries.find((f) => f.id === finId);
           const entry: FinanceEntry = {
             id: finId,
             type: 'INCOME',
@@ -1476,12 +2765,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             accountingYear: Number(month.slice(0, 4)) || new Date().getFullYear(),
             amountCents: updated.monthlyPriceCents,
             paymentStatus: isPaid ? 'PAID' : 'PENDING',
+            paymentMethod: existingFin?.paymentMethod ?? 'BIZUM_P2P',
             description: `Cuota ${updated.fullName} (${month})`,
             sourceId: studentId,
             createdAt: new Date().toISOString(),
           };
-          const exists = prev.financeEntries.some((f) => f.id === finId);
-          nextFinance = exists
+          nextFinance = existingFin
             ? prev.financeEntries.map((f) => (f.id === finId ? entry : f))
             : [entry, ...prev.financeEntries];
           if (isAdminAuthenticated) saveFinanceEntryToFirestore(entry).catch(() => {});
@@ -1499,8 +2788,62 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [isAdminAuthenticated, toast]
   );
 
+  const setUserRoleAdmin = useCallback(
+    (studentId: string, nextRole: StudentRecord['role']) => {
+      setState((prev) => ({
+        ...prev,
+        students: prev.students.map((s) => (s.id === studentId ? { ...s, role: nextRole } : s)),
+      }));
+      toast(`Rol actualizado a ${nextRole}.`, 'success');
+    },
+    [toast]
+  );
+
+  const setArteCofounderAccess = useCallback(
+    (eventId: string, enabled: boolean, email?: string, name?: string) => {
+      setState((prev) => {
+        const cleanEmail = email?.trim();
+        const cleanName = name?.trim();
+        const nextSettings: StudioSettings =
+          enabled && cleanEmail
+            ? { ...prev.settings, cofounderEmail: cleanEmail, updatedAt: new Date().toISOString() }
+            : prev.settings;
+        if (isAdminAuthenticated && enabled && cleanEmail) {
+          saveStudioSettingsToFirestore(nextSettings).catch(() => {});
+        }
+        return {
+          ...prev,
+          settings: nextSettings,
+          events: prev.events.map((evt) =>
+            evt.id === eventId
+              ? {
+                  ...evt,
+                  cofounderAccessEnabled: enabled,
+                  ...(cleanEmail !== undefined ? { cofounderEmail: cleanEmail } : {}),
+                  ...(cleanName !== undefined ? { cofounderName: cleanName } : {}),
+                }
+              : evt
+          ),
+        };
+      });
+      toast(
+        enabled
+          ? 'Acceso cofundadora Arte y Asana activado.'
+          : 'Acceso cofundadora Arte y Asana desactivado.',
+        enabled ? 'success' : 'calm'
+      );
+    },
+    [isAdminAuthenticated, toast]
+  );
+
   const addDropInToSession = useCallback(
-    (sessionId: string, name: string, phone: string, injuryNote = '') => {
+    (
+      sessionId: string,
+      name: string,
+      phone: string,
+      injuryNote = '',
+      method: PaymentMethod = 'CASH'
+    ) => {
       setState((prev) => {
         const sess = prev.sessions.find((s) => s.id === sessionId);
         if (!sess) return prev;
@@ -1531,7 +2874,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           accountingYear: Number(sess.billingMonth.slice(0, 4)) || new Date().getFullYear(),
           amountCents: prev.settings.pricing.dropInCents,
           paymentStatus: 'PAID',
-          description: `Clase suelta 10 € · ${name} (${phone})`,
+          paymentMethod: method,
+          description: `Clase suelta 10 € (${paymentMethodLabel(method)}) · ${name} (${phone})`,
           createdAt: nowIso,
         };
         if (isAdminAuthenticated) saveFinanceEntryToFirestore(fin).catch(() => {});
@@ -1550,7 +2894,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           financeEntries: [fin, ...prev.financeEntries],
         };
       });
-      toast('Clase suelta añadida (+10 € en Finanzas).', 'success');
+      toast(`Clase suelta añadida (+10 € · ${paymentMethodLabel(method)}).`, 'success');
     },
     [isAdminAuthenticated, toast]
   );
@@ -1606,6 +2950,301 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (kind === 'PRIVATE_EVENT') return 'PRIVATE';
     return 'SUNDAY_INDOOR';
   };
+
+  const addParticipantToEventAdmin = useCallback(
+    (
+      eventId: string,
+      payload: {
+        existingStudentId?: string;
+        fullName: string;
+        phoneE164: string;
+        dietaryIntolerances?: string[];
+        dietaryNotes?: string;
+        injuries?: string;
+        paymentMethod: PaymentMethod;
+        paymentMode: 'PAID' | 'DEPOSIT' | 'PENDING' | 'INTERESTED';
+        amountCents?: number;
+      }
+    ) => {
+      setState((prev) => {
+        const evt = prev.events.find((e) => e.id === eventId);
+        if (!evt) return prev;
+        const linked = payload.existingStudentId
+          ? prev.students.find((s) => s.id === payload.existingStudentId)
+          : undefined;
+        const nowIso = new Date().toISOString();
+        const pid = `p-adm-${Date.now()}`;
+        const fullName = payload.fullName.trim() || linked?.fullName || 'Asistente';
+        const phoneE164 = payload.phoneE164.trim() || linked?.phoneE164 || '';
+        const injuries = payload.injuries ?? linked?.injuries ?? '';
+        const dietaryIntolerances = payload.dietaryIntolerances ?? linked?.dietaryIntolerances ?? [];
+        const dietaryNotes = payload.dietaryNotes ?? linked?.dietaryNotes ?? '';
+
+        const rosterStatus: EventParticipantOp['rosterStatus'] =
+          payload.paymentMode === 'PAID' || payload.paymentMode === 'DEPOSIT'
+            ? 'CONFIRMED'
+            : payload.paymentMode === 'PENDING'
+              ? 'PENDING_VERIFICATION'
+              : 'INTERESTED';
+
+        const agreed = evt.priceCents;
+        const paidCents =
+          payload.paymentMode === 'PAID'
+            ? (payload.amountCents ?? agreed)
+            : payload.paymentMode === 'DEPOSIT'
+              ? (payload.amountCents ?? evt.depositCents)
+              : 0;
+        const balanceDueCents = Math.max(0, agreed - paidCents);
+        const billingStatus: 'PAID' | 'PARTIAL' | 'PENDING_VERIFICATION' | 'UPCOMING' =
+          payload.paymentMode === 'PAID'
+            ? paidCents >= agreed
+              ? 'PAID'
+              : 'PARTIAL'
+            : payload.paymentMode === 'DEPOSIT'
+              ? 'PARTIAL'
+              : payload.paymentMode === 'PENDING'
+                ? 'PENDING_VERIFICATION'
+                : 'UPCOMING';
+
+        const newP: EventParticipantOp = {
+          id: pid,
+          eventId,
+          userId: linked?.id ?? payload.existingStudentId,
+          fullName,
+          phoneE164,
+          rosterStatus,
+          hasInjuryAlert: Boolean(injuries),
+          injurySafetyNote: injuries,
+          dietaryIntolerances,
+          dietaryNotes,
+          checkedIn: false,
+          transferCount: 0,
+          createdAt: nowIso,
+        };
+
+        const newB = {
+          participantId: pid,
+          eventId,
+          userId: newP.userId,
+          agreedPriceCents: agreed,
+          roomSupplementCents: 0,
+          depositPaidCents: paidCents,
+          balancePaidCents: 0,
+          refundedCents: 0,
+          balanceDueCents,
+          paymentStatus: billingStatus,
+          paymentTrack: 'MANUAL_ASSISTED' as const,
+          paymentMethod: payload.paymentMethod,
+        };
+
+        const nextParticipants = [...evt.participants, newP];
+        const nextConfirmed = evt.confirmedCount + (rosterStatus === 'CONFIRMED' ? 1 : 0);
+        const nextPending =
+          evt.pendingVerificationCount + (rosterStatus === 'PENDING_VERIFICATION' ? 1 : 0);
+        const nextOccupied =
+          evt.occupiedCount + (rosterStatus === 'INTERESTED' ? 0 : 1);
+
+        let nextStatus = evt.status;
+        if (evt.kind === 'SUNDAY_INDOOR' || evt.kind === 'SUNDAY_GALLECS') {
+          const quorumCount = nextParticipants.filter(
+            (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'INTERESTED'
+          ).length;
+          if (quorumCount >= evt.minParticipants && evt.status === 'OPEN') {
+            nextStatus = 'QUORUM_MET';
+          }
+        }
+
+        let nextFinance = prev.financeEntries;
+        if (paidCents > 0) {
+          const finEntry: FinanceEntry = {
+            id: `fin-adm-${eventId}-${pid}`,
+            type: 'INCOME',
+            module: eventKindToModule(evt.kind),
+            category: payload.paymentMode === 'DEPOSIT' ? 'SENAL_EVENTO' : 'PAGO_EVENTO',
+            accountingMonth: evt.accountingMonth,
+            accountingYear: Number(evt.accountingMonth.slice(0, 4)) || new Date().getFullYear(),
+            amountCents: paidCents,
+            paymentStatus: 'PAID',
+            paymentMethod: payload.paymentMethod,
+            description: `${evt.title} · ${fullName} (${paymentMethodLabel(payload.paymentMethod)})`,
+            sourceId: pid,
+            createdAt: nowIso,
+          };
+          if (isAdminAuthenticated) saveFinanceEntryToFirestore(finEntry).catch(() => {});
+          nextFinance = [finEntry, ...prev.financeEntries];
+        }
+
+        return {
+          ...prev,
+          events: prev.events.map((e) =>
+            e.id === eventId
+              ? {
+                  ...e,
+                  status: nextStatus,
+                  occupiedCount: nextOccupied,
+                  confirmedCount: nextConfirmed,
+                  pendingVerificationCount: nextPending,
+                  participants: nextParticipants,
+                  participantBilling: { ...e.participantBilling, [pid]: newB },
+                }
+              : e
+          ),
+          financeEntries: nextFinance,
+        };
+      });
+      toast(
+        payload.paymentMode === 'INTERESTED'
+          ? 'Interesada añadida a la lista del evento.'
+          : `Asistente añadida (${paymentMethodLabel(payload.paymentMethod)}).`,
+        'success'
+      );
+    },
+    [isAdminAuthenticated, toast]
+  );
+
+  const requestSundayMandatoryPayment = useCallback(
+    (eventId: string) => {
+      let interestedCount = 0;
+      setState((prev) => {
+        const evt = prev.events.find((e) => e.id === eventId);
+        if (!evt) return prev;
+        const interested = evt.participants.filter((p) => p.rosterStatus === 'INTERESTED');
+        interestedCount = interested.length;
+        const nowIso = new Date().toISOString();
+        const notifs: AppNotification[] = [];
+
+        if (interested.some((p) => p.userId)) {
+          interested.forEach((p, idx) => {
+            if (!p.userId) return;
+            notifs.push({
+              id: `not-payreq-${Date.now()}-${idx}`,
+              recipientScope: 'STUDENT',
+              recipientId: p.userId,
+              title: `Pago obligatorio · ${evt.title}`,
+              body: `Se ha alcanzado el mínimo (≥${evt.minParticipants}). Por favor confirma tu plaza por Bizum (${prev.settings.bizumPhone}), efectivo o transferencia.`,
+              kind: 'QUORUM_ALERT',
+              senderRole: 'ADMIN',
+              senderName: prev.settings.founderName,
+              read: false,
+              createdAt: nowIso,
+            });
+          });
+        }
+
+        notifs.push({
+          id: `not-payreq-all-${Date.now()}`,
+          recipientScope: 'ALL_STUDENTS',
+          title: `Quórum completado · ${evt.title}`,
+          body: `¡Somos ≥${evt.minParticipants}! Quienes estabais interesadas podéis completar el pago para asegurar vuestra plaza.`,
+          kind: 'QUORUM_ALERT',
+          senderRole: 'ADMIN',
+          senderName: prev.settings.founderName,
+          read: false,
+          createdAt: nowIso,
+        });
+
+        return {
+          ...prev,
+          events: prev.events.map((e) =>
+            e.id === eventId && e.status === 'OPEN' ? { ...e, status: 'QUORUM_MET' as const } : e
+          ),
+          notifications: [...notifs, ...prev.notifications],
+        };
+      });
+      toast(
+        interestedCount > 0
+          ? `Aviso de pago obligatorio enviado (${interestedCount} interesadas).`
+          : 'Aviso de quórum y pago obligatorio enviado.',
+        'success'
+      );
+    },
+    [toast]
+  );
+
+  const cancelSundayWithRefunds = useCallback(
+    (eventId: string) => {
+      let refundCount = 0;
+      setState((prev) => {
+        const evt = prev.events.find((e) => e.id === eventId);
+        if (!evt) return prev;
+        const nowIso = new Date().toISOString();
+        const nextBilling = { ...evt.participantBilling };
+        const reversalEntries: FinanceEntry[] = [];
+        const refundedIds = new Set<string>();
+
+        for (const p of evt.participants) {
+          const b = evt.participantBilling[p.id];
+          if (!b || b.transferredOut) continue;
+          const paid = b.depositPaidCents + b.balancePaidCents;
+          if (paid > 0) {
+            refundCount += 1;
+            refundedIds.add(p.id);
+            nextBilling[p.id] = {
+              ...b,
+              refundedCents: paid,
+              balanceDueCents: 0,
+              paymentStatus: 'REFUNDED',
+            };
+            const revEntry: FinanceEntry = {
+              id: `fin-ref-${Date.now()}-${p.id}`,
+              type: 'EXPENSE',
+              module: evt.kind === 'SUNDAY_GALLECS' ? 'SUNDAY_GALLECS' : 'SUNDAY_INDOOR',
+              category: 'REEMBOLSO',
+              accountingMonth: evt.accountingMonth,
+              accountingYear: Number(evt.accountingMonth.slice(0, 4)) || new Date().getFullYear(),
+              amountCents: paid,
+              paymentStatus: 'PENDING',
+              paymentMethod: b.paymentMethod,
+              description: `Reembolso pendiente · ${evt.title} (${p.fullName})`,
+              sourceId: p.id,
+              createdAt: nowIso,
+            };
+            reversalEntries.push(revEntry);
+            if (isAdminAuthenticated) saveFinanceEntryToFirestore(revEntry).catch(() => {});
+          }
+        }
+
+        const notif: AppNotification = {
+          id: `not-canc-${Date.now()}`,
+          recipientScope: 'ALL_STUDENTS',
+          title: `Domingo cancelado · ${evt.title}`,
+          body: `No se alcanzó el mínimo de ${evt.minParticipants} personas. Gestionaremos la devolución íntegra a todas las asistentes que habían pagado.`,
+          kind: 'GROUP_ANNOUNCEMENT',
+          senderRole: 'ADMIN',
+          senderName: prev.settings.founderName,
+          read: false,
+          createdAt: nowIso,
+        };
+
+        return {
+          ...prev,
+          events: prev.events.map((e) =>
+            e.id === eventId
+              ? {
+                  ...e,
+                  status: 'CANCELLED' as const,
+                  participants: e.participants.map((p) => ({
+                    ...p,
+                    rosterStatus: 'CANCELLED' as const,
+                    ...(refundedIds.has(p.id) ? { refundPending: true } : {}),
+                  })),
+                  participantBilling: nextBilling,
+                }
+              : e
+          ),
+          financeEntries: [...reversalEntries, ...prev.financeEntries],
+          notifications: [notif, ...prev.notifications],
+        };
+      });
+      toast(
+        refundCount > 0
+          ? `Domingo cancelado. ${refundCount} reembolsos pendientes registrados en Finanzas.`
+          : 'Domingo cancelado y aviso enviado.',
+        'warning'
+      );
+    },
+    [isAdminAuthenticated, toast]
+  );
 
   const computeExpenseTotalCents = (evt: StudioEvent, ex: EventExpense): number => {
     if (ex.costMode === 'FIXED') return ex.estimatedAmountCents;
@@ -1841,7 +3480,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const markParticipantBalancePaid = useCallback(
-    (eventId: string, participantId: string) => {
+    (eventId: string, participantId: string, method?: PaymentMethod) => {
+      const resolvedMethod: PaymentMethod = method ?? 'BIZUM_P2P';
       setState((prev) => {
         const evt = prev.events.find((e) => e.id === eventId);
         const b = evt?.participantBilling[participantId];
@@ -1850,6 +3490,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const due = b.balanceDueCents;
         const nowIso = new Date().toISOString();
         const mod = eventKindToModule(evt.kind);
+        const useMethod: PaymentMethod = method ?? b.paymentMethod ?? resolvedMethod;
         const entry: FinanceEntry | null =
           due > 0
             ? {
@@ -1861,7 +3502,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 accountingYear: Number(evt.accountingMonth.slice(0, 4)) || new Date().getFullYear(),
                 amountCents: due,
                 paymentStatus: 'PAID',
-                description: `Resto pagado · ${evt.title} (${p.fullName})`,
+                paymentMethod: useMethod,
+                description: `Resto pagado (${paymentMethodLabel(useMethod)}) · ${evt.title} (${p.fullName})`,
                 createdAt: nowIso,
               }
             : null;
@@ -1878,6 +3520,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                       ...b,
                       balancePaidCents: b.balancePaidCents + due,
                       balanceDueCents: 0,
+                      paymentMethod: useMethod,
                       paymentStatus: 'PAID',
                     },
                   },
@@ -2146,7 +3789,21 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateStudioSettings = useCallback(
     (settings: StudioSettings) => {
       const updated = { ...settings, updatedAt: new Date().toISOString() };
-      setState((prev) => ({ ...prev, settings: updated }));
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      setState((prev) => ({
+        ...prev,
+        settings: updated,
+        financeEntries:
+          updated.hourlyRoomCostCents !== prev.settings.hourlyRoomCostCents
+            ? syncAutoRoomCostEntry(
+                prev.sessions,
+                updated.closures,
+                currentMonth,
+                updated.hourlyRoomCostCents,
+                prev.financeEntries
+              )
+            : prev.financeEntries,
+      }));
       if (isAdminAuthenticated) saveStudioSettingsToFirestore(updated).catch(() => {});
       toast('Configuración de Shaleta guardada.', 'success');
     },
@@ -2186,6 +3843,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       authUser,
       isAdminAuthenticated,
       firestoreSynced,
+      activeStudentId,
+      switchDemoStudent,
       activeStudent,
       activeCoachId,
       lastWeekPreview,
@@ -2193,12 +3852,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toast,
       toastItem,
       syncSeedToCloud,
+      registerUserAccount,
+      loginUserAccount,
       bookRegularSession,
       notifySessionAbsence,
       requestPlanChange,
+      requestUpgradeToShaleta,
       updateStudentHealth,
       updateStudentAvatar,
       submitHybridPayment,
+      toggleSundayInterest,
       notifySundayAbsenceNoRefund,
       requestSundayTransfer,
       updateParticipantIntolerances,
@@ -2208,6 +3871,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateSessionPracticeNote,
       completeRegularSession,
       generateNextMonthSessions,
+      generateYearSessions,
+      toggleHolidayDate,
+      addExtraRegularSession,
+      updateSessionLogistics,
       rescheduleRegularSession,
       cancelRegularSession,
       updateStudentProfile,
@@ -2216,15 +3883,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       sendNotification,
       markAllNotificationsRead,
       verifyPaymentSubmission,
+      markStudentPaidAdmin,
       approveOrOverridePlanChange,
       addStudent,
       updateStudentAdmin,
+      setUserRoleAdmin,
+      setArteCofounderAccess,
       addDropInToSession,
       sendBatchPaymentReminders,
+      triggerMondayAutoReminders,
       convertInquiryToStudent,
       upsertRetreatHouse,
       deleteRetreatHouse,
       upsertEvent,
+      addParticipantToEventAdmin,
+      requestSundayMandatoryPayment,
+      cancelSundayWithRefunds,
       updateEventFinancialsConfig,
       upsertEventExpense,
       deleteEventExpense,
@@ -2249,17 +3923,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       authUser,
       isAdminAuthenticated,
       firestoreSynced,
+      activeStudentId,
+      switchDemoStudent,
       activeStudent,
+      activeCoachId,
       lastWeekPreview,
       toast,
       toastItem,
       syncSeedToCloud,
+      registerUserAccount,
+      loginUserAccount,
       bookRegularSession,
       notifySessionAbsence,
       requestPlanChange,
+      requestUpgradeToShaleta,
       updateStudentHealth,
       updateStudentAvatar,
       submitHybridPayment,
+      toggleSundayInterest,
       notifySundayAbsenceNoRefund,
       requestSundayTransfer,
       updateParticipantIntolerances,
@@ -2269,6 +3950,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateSessionPracticeNote,
       completeRegularSession,
       generateNextMonthSessions,
+      generateYearSessions,
+      toggleHolidayDate,
+      addExtraRegularSession,
+      updateSessionLogistics,
       rescheduleRegularSession,
       cancelRegularSession,
       updateStudentProfile,
@@ -2277,15 +3962,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       sendNotification,
       markAllNotificationsRead,
       verifyPaymentSubmission,
+      markStudentPaidAdmin,
       approveOrOverridePlanChange,
       addStudent,
       updateStudentAdmin,
+      setUserRoleAdmin,
+      setArteCofounderAccess,
       addDropInToSession,
       sendBatchPaymentReminders,
+      triggerMondayAutoReminders,
       convertInquiryToStudent,
       upsertRetreatHouse,
       deleteRetreatHouse,
       upsertEvent,
+      addParticipantToEventAdmin,
+      requestSundayMandatoryPayment,
+      cancelSundayWithRefunds,
       updateEventFinancialsConfig,
       upsertEventExpense,
       deleteEventExpense,

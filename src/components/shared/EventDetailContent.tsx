@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
   CalendarPlus,
+  CheckCircle2,
   ExternalLink,
   FileText,
   MapPin,
@@ -21,6 +22,8 @@ import type { StudioEvent } from '../../types/domain';
 import { BottomSheet } from '../shell/BottomSheet';
 import type { CheckoutPayload } from '../shell/HybridCheckoutSheet';
 
+const INTOLERANCE_OPTIONS = ['Gluten', 'Lactosa', 'Frutos secos', 'Vegetariana', 'Vegana'];
+
 interface PublicEventSheetProps {
   event: StudioEvent | null;
   onClose: () => void;
@@ -35,7 +38,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
   isEnrolled = false,
 }) => {
   const { t, lang } = useI18n();
-  const { state, submitPrivateInquiry, toast } = useAppState();
+  const { state, role, activeStudent, submitPrivateInquiry, toggleSundayInterest, toast } = useAppState();
 
   const [inqType, setInqType] = useState<'PRIVATE_WORKSHOP' | 'PRIVATE_CLASS'>('PRIVATE_WORKSHOP');
   const [reqName, setReqName] = useState('');
@@ -47,30 +50,131 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
   const [reqMsg, setReqMsg] = useState('');
   const [showCanva, setShowCanva] = useState(false);
 
+  // Sunday poll guest interest state (for VISITOR role)
+  const [guestFormOpen, setGuestFormOpen] = useState(false);
+  const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestIntolerances, setGuestIntolerances] = useState<string[]>([]);
+  const [trackedGuestPhone, setTrackedGuestPhone] = useState('');
+
+  useEffect(() => {
+    setGuestFormOpen(false);
+    setShowCanva(false);
+  }, [event?.id]);
+
   if (!event) return null;
 
-  const isSunday = event.kind === 'SUNDAY_INDOOR' || event.kind === 'SUNDAY_GALLECS';
-  const isPrivate = event.kind === 'PRIVATE_EVENT';
-  const showExactLocation = event.locationVisibility === 'PUBLIC' || isEnrolled;
+  const liveEvent = state.events.find((e) => e.id === event.id) ?? event;
+  const isSunday = liveEvent.kind === 'SUNDAY_INDOOR' || liveEvent.kind === 'SUNDAY_GALLECS';
+  const isPrivate = liveEvent.kind === 'PRIVATE_EVENT';
+
+  const myParticipant = liveEvent.participants.find((p) => {
+    if (p.rosterStatus === 'CANCELLED' || p.rosterStatus === 'TRANSFERRED_OUT') return false;
+    if (role !== 'VISITOR') return p.userId === activeStudent.id;
+    const matchPhone = trackedGuestPhone || guestPhone.trim();
+    return Boolean(matchPhone && p.phoneE164 === matchPhone);
+  });
+
+  const confirmedPaidCount = liveEvent.participants.filter(
+    (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'PENDING_VERIFICATION'
+  ).length;
+  const interestedCount = liveEvent.participants.filter(
+    (p) => p.rosterStatus === 'INTERESTED'
+  ).length;
+  const pollQuorumTotal = confirmedPaidCount + interestedCount;
+  const minQ = liveEvent.minParticipants || 7;
+  const quorumReached = pollQuorumTotal >= minQ || liveEvent.status === 'QUORUM_MET';
+  const quorumPct = Math.min(100, Math.round((pollQuorumTotal / minQ) * 100));
+  const paidPct = Math.min(100, Math.round((confirmedPaidCount / minQ) * 100));
+
+  const isInterested = myParticipant?.rosterStatus === 'INTERESTED';
+  const isConfirmedOrPending =
+    isEnrolled ||
+    (Boolean(myParticipant) && myParticipant?.rosterStatus !== 'INTERESTED');
+  const hasRefundPending = Boolean(myParticipant?.refundPending);
+  const showExactLocation = liveEvent.locationVisibility === 'PUBLIC' || isConfirmedOrPending;
+  const isFull =
+    liveEvent.maxParticipants !== null && liveEvent.occupiedCount >= liveEvent.maxParticipants;
+
+  const openEventCheckout = () => {
+    const targetTypeMap = {
+      RETREAT: 'RETREAT_DEPOSIT' as const,
+      SUNDAY_INDOOR: 'SUNDAY_INDOOR' as const,
+      SUNDAY_GALLECS: 'SUNDAY_GALLECS' as const,
+      ARTE_Y_ASANA: 'ARTE_Y_ASANA_DEPOSIT' as const,
+      PRIVATE_EVENT: 'SUNDAY_INDOOR' as const,
+    };
+    const payNow = liveEvent.depositCents > 0 ? liveEvent.depositCents : liveEvent.priceCents;
+    onClose();
+    onCheckout({
+      title: liveEvent.title,
+      targetType: targetTypeMap[liveEvent.kind],
+      targetId: liveEvent.id,
+      amountCents: payNow,
+      totalAgreedCents: liveEvent.priceCents,
+      requireNoCancelConsent: isSunday,
+      defaultStudentName: role === 'VISITOR' ? guestName.trim() || undefined : activeStudent.fullName,
+      defaultStudentPhone:
+        role === 'VISITOR' ? (trackedGuestPhone || guestPhone.trim() || undefined) : activeStudent.phoneE164,
+      defaultStudentEmail: role === 'VISITOR' ? guestEmail.trim() || undefined : activeStudent.email,
+      dietaryIntolerances:
+        role === 'VISITOR' && guestIntolerances.length > 0 ? guestIntolerances : undefined,
+    });
+  };
+
+  const handleToggleInterest = () => {
+    if (role === 'VISITOR') {
+      if (isInterested) {
+        toggleSundayInterest(liveEvent.id, {
+          fullName: guestName.trim() || myParticipant?.fullName || 'Invitada',
+          phoneE164: trackedGuestPhone || guestPhone.trim() || myParticipant?.phoneE164 || '',
+          email: guestEmail.trim() || undefined,
+          dietaryIntolerances: guestIntolerances,
+        });
+        setTrackedGuestPhone('');
+        return;
+      }
+      if (!guestFormOpen) {
+        setGuestFormOpen(true);
+        return;
+      }
+      if (!guestName.trim() || !guestPhone.trim()) {
+        toast('Introduce tu nombre y WhatsApp para apuntarte a la encuesta.', 'warning');
+        return;
+      }
+      const cleanPhone = guestPhone.trim();
+      toggleSundayInterest(liveEvent.id, {
+        fullName: guestName.trim(),
+        phoneE164: cleanPhone,
+        email: guestEmail.trim() || undefined,
+        dietaryIntolerances: guestIntolerances,
+      });
+      setTrackedGuestPhone(cleanPhone);
+      setGuestFormOpen(false);
+    } else {
+      toggleSundayInterest(liveEvent.id);
+    }
+  };
 
   const handleShare = async () => {
     const res = await shareEventNative({
-      title: `${event.title} · Shaleta`,
-      text: `${event.summary} (${formatHumanDateRange(event.startDate, event.endDate, lang)} · ${event.startTime})`,
+      title: `${liveEvent.title} · Shaleta`,
+      text: `${liveEvent.summary} (${formatHumanDateRange(liveEvent.startDate, liveEvent.endDate, lang)} · ${liveEvent.startTime})`,
     });
     if (res === 'copied') toast('Enlace copiado para compartir.', 'success');
   };
 
   const handleAddIcs = () => {
     downloadIcsEvent({
-      id: event.id,
-      title: `${event.title} · Shaleta`,
-      description: event.summary,
-      location: showExactLocation ? event.location.exactName : event.location.publicArea,
-      dateKey: event.startDate,
-      endDateKey: event.endDate,
-      startTime: event.startTime,
-      endTime: event.endTime,
+      id: liveEvent.id,
+      title: `${liveEvent.title} · Shaleta`,
+      description: liveEvent.summary,
+      location: showExactLocation ? liveEvent.location.exactName : liveEvent.location.publicArea,
+      dateKey: liveEvent.startDate,
+      endDateKey: liveEvent.endDate,
+      startTime: liveEvent.startTime,
+      endTime: liveEvent.endTime,
     });
     toast('Archivo de calendario (.ics) descargado.', 'success');
   };
@@ -102,17 +206,18 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
       open={Boolean(event)}
       onClose={() => {
         setShowCanva(false);
+        setGuestFormOpen(false);
         onClose();
       }}
-      title={event.title}
-      subtitle={t.services[event.kind]}
+      title={liveEvent.title}
+      subtitle={t.services[liveEvent.kind]}
       maxHeightClass="max-h-[90%]"
     >
       <div className="space-y-4">
         <div className="relative rounded-2xl overflow-hidden aspect-[16/10] border border-sand">
           <img
-            src={event.coverImageUrl}
-            alt={event.title}
+            src={liveEvent.coverImageUrl}
+            alt={liveEvent.title}
             className="w-full h-full object-cover"
           />
           {isSunday && (
@@ -142,12 +247,58 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
           </div>
           {!isPrivate && (
             <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-ink-obsidian/75 text-linen-ivory text-[11px] font-semibold tabular-nums backdrop-blur">
-              {formatEur(event.priceCents)}
+              {formatEur(liveEvent.priceCents)}
             </span>
           )}
         </div>
 
-        <p className="text-[13px] text-ink-earth leading-relaxed">{event.description}</p>
+        <p className="text-[13px] text-ink-earth leading-relaxed">{liveEvent.description}</p>
+
+        {/* Refund pending notice */}
+        {hasRefundPending && (
+          <div className="p-3.5 rounded-2xl bg-clay-soft/85 border border-clay/30 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-clay shrink-0 mt-0.5" />
+            <p className="text-[12px] font-semibold text-clay leading-snug">
+              Devolución pendiente por no alcanzar el mínimo de 7 personas.
+            </p>
+          </div>
+        )}
+
+        {/* Sunday Poll Quorum Progress Bar */}
+        {isSunday && liveEvent.status !== 'CANCELLED' && (
+          <div className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+              <span className="font-semibold text-ink-obsidian">
+                {confirmedPaidCount} pagadas · {interestedCount} en encuesta / mín. {minQ}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  quorumReached
+                    ? 'bg-eucalyptus-soft text-eucalyptus-deep'
+                    : 'bg-ochre-soft text-ochre-deep'
+                }`}
+              >
+                {quorumReached ? '¡Mínimo alcanzado!' : `${quorumPct}%`}
+              </span>
+            </div>
+            <div className="relative h-2.5 rounded-full bg-travertine overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-ochre/70 rounded-full transition-all"
+                style={{ width: `${quorumPct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 left-0 bg-eucalyptus rounded-full transition-all"
+                style={{ width: `${paidPct}%` }}
+              />
+            </div>
+            <p className="text-[10.5px] text-ink-stone">
+              <span className="inline-block w-2 h-2 rounded-full bg-eucalyptus mr-1 align-middle" />
+              Pagadas / en verificación
+              <span className="inline-block w-2 h-2 rounded-full bg-ochre/80 ml-3 mr-1 align-middle" />
+              En encuesta (sin pagar aún)
+            </p>
+          </div>
+        )}
 
         {/* Key Facts Grid */}
         <div className="grid grid-cols-2 gap-2.5">
@@ -157,9 +308,9 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
               <span>Fecha</span>
             </div>
             <p className="text-[12px] font-semibold text-ink-obsidian mt-1 tabular-nums">
-              {formatHumanDateRange(event.startDate, event.endDate, lang)}
+              {formatHumanDateRange(liveEvent.startDate, liveEvent.endDate, lang)}
             </p>
-            <p className="text-[11px] text-ink-earth mt-0.5">{event.startTime}–{event.endTime}</p>
+            <p className="text-[11px] text-ink-earth mt-0.5">{liveEvent.startTime}–{liveEvent.endTime}</p>
           </div>
           <div className="p-3 rounded-2xl bg-linen-ivory border border-sand/70">
             <div className="flex items-center gap-1.5 text-[11px] text-ink-stone">
@@ -171,12 +322,12 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
             ) : (
               <>
                 <p className="text-[12px] font-semibold text-ink-obsidian mt-1 tabular-nums">
-                  {event.confirmedCount}
-                  {event.maxParticipants ? ` / ${event.maxParticipants}` : ''} {t.common.spots}
+                  {liveEvent.confirmedCount}
+                  {liveEvent.maxParticipants ? ` / ${liveEvent.maxParticipants}` : ''} {t.common.spots}
                 </p>
                 <p className="text-[11px] text-ink-earth mt-0.5 tabular-nums">
-                  {t.common.minQuorum} {event.minParticipants} px
-                  {event.pendingVerificationCount > 0 ? ` (+${event.pendingVerificationCount} verif.)` : ''}
+                  {t.common.minQuorum} {minQ} px
+                  {liveEvent.pendingVerificationCount > 0 ? ` (+${liveEvent.pendingVerificationCount} verif.)` : ''}
                 </p>
               </>
             )}
@@ -192,16 +343,16 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
                 {t.common.location}
               </p>
               <p className="text-[13px] font-semibold text-ink-obsidian mt-0.5">
-                {showExactLocation ? event.location.exactName : event.location.publicArea}
+                {showExactLocation ? liveEvent.location.exactName : liveEvent.location.publicArea}
               </p>
               <p className="text-[12px] text-ink-earth">
-                {showExactLocation ? event.location.address : 'Ubicación exacta disponible al confirmar tu plaza.'}
+                {showExactLocation ? liveEvent.location.address : 'Ubicación exacta disponible al confirmar tu plaza.'}
               </p>
             </div>
           </div>
           {showExactLocation && (
             <a
-              href={event.location.googleMapsUrl}
+              href={liveEvent.location.googleMapsUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-travertine border border-sand text-[11px] font-medium text-ink-obsidian"
@@ -213,13 +364,13 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
         </div>
 
         {/* Canva Planning Preview */}
-        {event.canvaAsset && (
+        {liveEvent.canvaAsset && (
           <div className="p-3.5 rounded-2xl bg-travertine/70 border border-sand space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-terracotta" />
                 <span className="text-[13px] font-semibold text-ink-obsidian">
-                  {event.canvaAsset.title}
+                  {liveEvent.canvaAsset.title}
                 </span>
               </div>
               <button
@@ -232,15 +383,15 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
             </div>
             {showCanva && (
               <div className="space-y-2">
-                {event.canvaAsset.previewImageUrl && (
+                {liveEvent.canvaAsset.previewImageUrl && (
                   <img
-                    src={event.canvaAsset.previewImageUrl}
-                    alt={event.canvaAsset.title}
+                    src={liveEvent.canvaAsset.previewImageUrl}
+                    alt={liveEvent.canvaAsset.title}
                     className="w-full rounded-xl border border-sand object-cover aspect-[16/10]"
                   />
                 )}
                 <a
-                  href={event.canvaAsset.url}
+                  href={liveEvent.canvaAsset.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-linen-ivory border border-sand text-[11px] font-medium text-ink-obsidian"
@@ -258,7 +409,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
           <div className="p-3 rounded-2xl bg-clay-soft/75 border border-clay/20 flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-clay shrink-0 mt-0.5" />
             <p className="text-[12px] text-ink-obsidian leading-snug">
-              Sesión sujeta a mínimo {event.minParticipants} personas. No admite cancelación; puedes avisar ausencia o solicitar ceder tu plaza a una amiga vía Laura.
+              Si no se llega al mínimo de {minQ} personas, te devolvemos el importe. Una vez confirmada la plaza, no admite cancelación; puedes avisar ausencia o solicitar ceder tu plaza a una amiga vía Laura.
             </p>
           </div>
         )}
@@ -356,41 +507,164 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
               <span>Consultar por WhatsApp directo</span>
             </a>
           </form>
+        ) : isSunday && liveEvent.status !== 'CANCELLED' ? (
+          <div className="space-y-2.5">
+            {isConfirmedOrPending ? (
+              <div className="p-3.5 rounded-2xl bg-eucalyptus-soft/80 border border-eucalyptus/30 flex items-center justify-center gap-2 text-[13px] font-semibold text-eucalyptus-deep">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {myParticipant?.rosterStatus === 'PENDING_VERIFICATION'
+                    ? 'Pago pendiente de verificación'
+                    : myParticipant?.rosterStatus === 'ABSENCE_NO_REFUND'
+                      ? 'Ausencia comunicada'
+                      : 'Ya estás inscrita en este domingo'}
+                </span>
+              </div>
+            ) : isInterested && quorumReached ? (
+              <>
+                <button
+                  type="button"
+                  onClick={openEventCheckout}
+                  className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[13.5px] font-semibold shadow-warm active:scale-[0.98]"
+                >
+                  ¡Ya somos {minQ}! Pagar ahora para confirmar tu plaza
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleInterest}
+                  className="w-full py-2 rounded-full text-[11.5px] font-medium text-ink-stone underline"
+                >
+                  Quitar mi interés de la encuesta
+                </button>
+              </>
+            ) : isInterested ? (
+              <>
+                <div className="p-3 rounded-2xl bg-ochre-soft/80 border border-ochre/35 text-[12px] text-ochre-deep text-center font-medium">
+                  Apuntada en la encuesta · Te avisaremos cuando se llegue a {minQ} personas.
+                </div>
+                <button
+                  type="button"
+                  disabled={isFull}
+                  onClick={openEventCheckout}
+                  className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[13.5px] font-semibold shadow-warm disabled:opacity-45 active:scale-[0.98]"
+                >
+                  Reservar y pagar ya ({formatEur(liveEvent.priceCents)})
+                </button>
+                <p className="text-[11px] text-center text-ink-stone">
+                  Si no se llega al mínimo de {minQ} personas, te devolvemos el importe.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleToggleInterest}
+                  className="w-full py-1.5 rounded-full text-[11.5px] font-medium text-ink-stone underline"
+                >
+                  Quitar mi interés de la encuesta
+                </button>
+              </>
+            ) : !quorumReached ? (
+              <>
+                {role === 'VISITOR' && guestFormOpen && (
+                  <div className="p-3.5 rounded-2xl bg-travertine border border-sand space-y-2.5">
+                    <p className="text-[11.5px] font-semibold text-ink-obsidian">
+                      Tus datos para la encuesta (sin cobrar aún)
+                    </p>
+                    <input
+                      type="text"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Nombre completo *"
+                      className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12.5px]"
+                    />
+                    <input
+                      type="tel"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value)}
+                      placeholder="WhatsApp (+34...) *"
+                      className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12.5px]"
+                    />
+                    <input
+                      type="email"
+                      value={guestEmail}
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                      placeholder="Correo electrónico (opcional)"
+                      className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12.5px]"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {INTOLERANCE_OPTIONS.map((opt) => {
+                        const active = guestIntolerances.includes(opt);
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() =>
+                              setGuestIntolerances((curr) =>
+                                active ? curr.filter((x) => x !== opt) : [...curr, opt]
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[10.5px] border ${
+                              active
+                                ? 'bg-terracotta-soft border-terracotta/50 text-terracotta-dark font-semibold'
+                                : 'bg-linen-ivory border-sand text-ink-earth'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleToggleInterest}
+                  className="w-full py-3 rounded-full bg-ochre-soft border border-ochre/45 text-ochre-deep text-[13px] font-semibold active:scale-[0.98]"
+                >
+                  {role === 'VISITOR' && guestFormOpen
+                    ? 'Confirmar «Me interesa» en encuesta'
+                    : 'Me interesa (encuesta · pagar al llegar a 7)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isFull}
+                  onClick={openEventCheckout}
+                  className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[13.5px] font-semibold shadow-warm disabled:opacity-45 active:scale-[0.98]"
+                >
+                  {isFull ? 'Plazas completas' : `Reservar y pagar ya (${formatEur(liveEvent.priceCents)})`}
+                </button>
+                <p className="text-[11px] text-center text-ink-stone">
+                  Si no se llega al mínimo de {minQ} personas, te devolvemos el importe.
+                </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={isFull}
+                onClick={openEventCheckout}
+                className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[14px] font-semibold shadow-warm disabled:opacity-45 active:scale-[0.98]"
+              >
+                {isFull
+                  ? 'Plazas completas'
+                  : `Reservar y pagar plaza (${formatEur(liveEvent.priceCents)})`}
+              </button>
+            )}
+          </div>
         ) : (
           <button
             type="button"
-            disabled={
-              isEnrolled ||
-              (event.maxParticipants !== null && event.occupiedCount >= event.maxParticipants)
-            }
-            onClick={() => {
-              const targetTypeMap = {
-                RETREAT: 'RETREAT_DEPOSIT' as const,
-                SUNDAY_INDOOR: 'SUNDAY_INDOOR' as const,
-                SUNDAY_GALLECS: 'SUNDAY_GALLECS' as const,
-                ARTE_Y_ASANA: 'ARTE_Y_ASANA_DEPOSIT' as const,
-                PRIVATE_EVENT: 'SUNDAY_INDOOR' as const,
-              };
-              const payNow = event.depositCents > 0 ? event.depositCents : event.priceCents;
-              onClose();
-              onCheckout({
-                title: event.title,
-                targetType: targetTypeMap[event.kind],
-                targetId: event.id,
-                amountCents: payNow,
-                totalAgreedCents: event.priceCents,
-                requireNoCancelConsent: isSunday,
-              });
-            }}
+            disabled={isConfirmedOrPending || isFull || liveEvent.status === 'CANCELLED'}
+            onClick={openEventCheckout}
             className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[14px] font-semibold shadow-warm disabled:opacity-45 active:scale-[0.98]"
           >
-            {isEnrolled
-              ? 'Ya estás inscrita'
-              : event.maxParticipants !== null && event.occupiedCount >= event.maxParticipants
-                ? 'Plazas completas'
-                : event.depositCents > 0 && event.depositCents < event.priceCents
-                  ? `Reservar con paga y señal (${formatEur(event.depositCents)})`
-                  : `Reservar plaza (${formatEur(event.priceCents)})`}
+            {liveEvent.status === 'CANCELLED'
+              ? 'Sesión cancelada'
+              : isConfirmedOrPending
+                ? 'Ya estás inscrita'
+                : isFull
+                  ? 'Plazas completas'
+                  : liveEvent.depositCents > 0 && liveEvent.depositCents < liveEvent.priceCents
+                    ? `Reservar con paga y señal (${formatEur(liveEvent.depositCents)})`
+                    : `Reservar plaza (${formatEur(liveEvent.priceCents)})`}
           </button>
         )}
       </div>
