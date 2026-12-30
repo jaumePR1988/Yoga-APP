@@ -329,6 +329,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [firestoreSynced, setFirestoreSynced] = useState(false);
   const [lastWeekPreview, setLastWeekPreview] = useState(true); // enables demo preview of last-week reminder banner
   const autoReminderFiredRef = useRef<string | null>(null);
+  const studentsRef = useRef<StudentRecord[]>(state.students);
+  studentsRef.current = state.students;
   const [toastItem, setToastItem] = useState<{
     id: number;
     msg: string;
@@ -380,6 +382,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       } else {
         if (user) {
+          const matchLocalStudent = () => {
+            if (!user.email) return;
+            const lowerEmail = user.email.toLowerCase();
+            const localMatch = studentsRef.current.find(
+              (s) => s.email.toLowerCase() === lowerEmail
+            );
+            if (localMatch) {
+              if (localMatch.role === 'COACH') {
+                setActiveCoachId(localMatch.id);
+              } else {
+                setActiveStudentId(localMatch.id);
+              }
+            }
+          };
           try {
             const fetched = await fetchUserRoleAndProfile(user.uid);
             if (fetched?.profile) {
@@ -402,9 +418,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               } else if (fetched.role === 'COACH') {
                 setActiveCoachId(user.uid);
               }
+            } else {
+              matchLocalStudent();
             }
           } catch (e) {
             console.warn('User profile load skipped (offline/demo safe):', e);
+            matchLocalStudent();
           }
         }
 
@@ -684,6 +703,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               if (fetched.role === 'STUDENT' || fetched.role === 'COFOUNDER') {
                 setActiveStudentId(profile.id);
               }
+              if (fetched.role === 'COACH') {
+                setActiveCoachId(authRes.user.uid);
+              }
+              const nextRole: AppRole = fetched.role;
+              setRole(nextRole);
+              toast(`Bienvenida, ${fetched.fullName || authRes.user.displayName || 'Shaleta'}.`, 'success');
+              return { ok: true, role: nextRole };
+            }
+            const localMatchByEmail = state.students.find((s) => s.email.toLowerCase() === cleanEmail);
+            if (localMatchByEmail) {
+              if (localMatchByEmail.role === 'COACH') {
+                setActiveCoachId(localMatchByEmail.id);
+              } else {
+                setActiveStudentId(localMatchByEmail.id);
+              }
+              setRole(localMatchByEmail.role);
+              toast(`Bienvenida, ${localMatchByEmail.fullName}.`, 'success');
+              return { ok: true, role: localMatchByEmail.role };
             }
             if (fetched.role === 'COACH') {
               setActiveCoachId(authRes.user.uid);

@@ -1,0 +1,191 @@
+import { expect, test } from '@playwright/test';
+import {
+  assertNoHorizontalOverflow,
+  attachErrorGuards,
+  enterDirectDemo,
+  skipPreloader,
+} from './helpers';
+
+test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
+  test('Alumna Eventos (Eva): sin Shaleta M/J, Domingos, Galería y solicitud de alta', async ({
+    page,
+  }) => {
+    const guards = attachErrorGuards(page);
+
+    await page.goto('/');
+    await skipPreloader(page);
+    await enterDirectDemo(page, /Alumna Eventos/i);
+
+    // Landing en espacio estudiante de Eva
+    await expect(page.getByText(/Hola,\s*Eva/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Alumna de Eventos/i)).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // Pestaña Clases -> NO muestra segmento Shaleta (M/J), muestra Domingos y Calendario
+    await page.getByRole('navigation').getByRole('button', { name: /Clases/i }).click();
+    await expect(page.getByRole('heading', { name: /Domingos y Calendario/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByRole('button', { name: /Shaleta \(M\/J\)/i })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /Calendario 2026 · La Shaleta/i })).toBeVisible();
+
+    // Pestaña Galería visible
+    await page.getByRole('navigation').getByRole('button', { name: /Galería/i }).click();
+    await expect(page.getByRole('heading', { name: /^Galería$/i })).toBeVisible();
+    await expect(page.locator('main button img').first()).toBeVisible({ timeout: 10_000 });
+
+    // Volver a Inicio -> Pasar a Alumna Shaleta -> 1 día/sem (Martes) + Bizum (sin "alterna")
+    await page.getByRole('navigation').getByRole('button', { name: /Inicio/i }).click();
+    await page.getByRole('button', { name: /Pasar a Alumna Shaleta/i }).click();
+
+    await expect(page.getByRole('heading', { name: /Pasar a Alumna Shaleta/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.locator('body')).not.toContainText(/alterna/i);
+
+    await page.getByRole('button', { name: /1 día\/sem \(Martes\)/i }).click();
+    await page.getByRole('button', { name: /^Bizum$/i }).click();
+    await page.getByRole('button', { name: /Enviar solicitud de alta/i }).click();
+
+    // Verifica estado pendiente
+    await expect(page.getByText(/Solicitud pendiente de validación por Laura/i)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText(/1 día\/sem · Martes/i)).toBeVisible();
+
+    await assertNoHorizontalOverflow(page);
+    guards.assertClean();
+  });
+
+  test('Alumna Shaleta (Anna Soler): inicio, clases, material PDF, calendario, retiros, galería y perfil', async ({
+    page,
+  }) => {
+    const guards = attachErrorGuards(page);
+
+    await page.goto('/');
+    await skipPreloader(page);
+    await enterDirectDemo(page, /Alumna Shaleta/i);
+
+    // INICIO
+    await expect(page.getByText(/Hola,\s*Anna/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Tu tarifa activa/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Mis inscripciones/i })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // Recordatorio de pago de última semana (2026-12-30) -> Copiar Bizum y Copiar concepto
+    const copyBizumBtn = page.getByRole('button', { name: /Copiar Bizum/i });
+    if (await copyBizumBtn.isVisible()) {
+      await copyBizumBtn.click();
+      const copyConceptBtn = page.getByRole('button', { name: /Copiar concepto/i });
+      await expect(copyConceptBtn).toBeVisible();
+      await copyConceptBtn.click();
+    }
+
+    // Campana de Avisos -> filtros Todos / Clases / Pagos / Eventos
+    await page.getByRole('button', { name: /Notificaciones/i }).click();
+    const avisosDialog = page.getByRole('dialog');
+    await expect(avisosDialog.getByRole('heading', { name: /^Avisos$/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    for (const label of ['Todos', 'Clases', 'Pagos', 'Eventos']) {
+      await avisosDialog.getByRole('button', { name: new RegExp(`^${label}$`, 'i') }).click();
+    }
+    await avisosDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+    // CLASES
+    await page.getByRole('navigation').getByRole('button', { name: /Clases/i }).click();
+    await expect(page.getByRole('heading', { name: /^Clases$/i })).toBeVisible();
+
+    // Material Necesario + enlace PDF + modal de zoom
+    await expect(page.getByRole('heading', { name: /Material Necesario/i })).toBeVisible();
+    const pdfLink = page.locator('a[href="/docs/material-shaleta-2026-2027.pdf"]').first();
+    await expect(pdfLink).toBeVisible();
+
+    await page.getByRole('button', { name: /Ampliar imagen de material necesario/i }).click();
+    await expect(page.locator('img[alt*="ampliado"]')).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+    // Badge de material extra (Rueda "Wheel")
+    await expect(page.getByText(/Rueda "Wheel"/i).first()).toBeVisible();
+
+    // Apuntarse a una clase futura disponible (si hay botón habilitado)
+    const bookBtn = page.getByRole('button', { name: /Apuntarme a esta clase/i }).first();
+    if (await bookBtn.isVisible()) {
+      await bookBtn.click();
+      await expect(page.getByText(/Plaza reservada/i).first()).toBeVisible({ timeout: 10_000 });
+    }
+
+    // Modal de confirmación de ausencia -> sin texto "liberar esterilla" ni "clase suelta"
+    const absenceBtn = page.getByRole('button', { name: /Avisar ausencia/i }).first();
+    await expect(absenceBtn).toBeVisible();
+    await absenceBtn.click();
+    await expect(page.getByRole('button', { name: /Confirmar ausencia/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/liberar.*esterilla|clase suelta/i);
+    await page.getByRole('button', { name: /^Cancelar$/i }).click();
+
+    // Cambia a vista Mes -> título dinámico Calendario 2026 -> 2027
+    await page.getByRole('button', { name: /^Mes$/i }).click();
+    await expect(page.getByRole('heading', { name: /Calendario 2026 · La Shaleta/i })).toBeVisible();
+    await page.getByRole('button', { name: /Año siguiente/i }).click();
+    await expect(page.getByRole('heading', { name: /Calendario 2027 · La Shaleta/i })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // Cambia a segmento Domingos -> comprueba barra de encuesta / estado
+    await page.getByRole('button', { name: /^Domingos$/i }).click();
+    await expect(page.getByText(/pagadas · .* en encuesta \/ mín\. 7/i).first()).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText(/Plaza confirmada/i).first()).toBeVisible();
+
+    // RETIROS -> abre dossier inscrito (Canva, programa, intolerancias)
+    await page.getByRole('navigation').getByRole('button', { name: /Retiros/i }).click();
+    await expect(page.getByRole('heading', { name: /Retiros & Talleres/i })).toBeVisible();
+    await page.getByRole('button', { name: /Abrir dossier/i }).first().click();
+    await expect(page.getByText(/Tu dossier de asistente/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Programa por días/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Guardar intolerancias/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+    // GALERÍA -> imágenes cargan y lightbox abre
+    await page.getByRole('navigation').getByRole('button', { name: /Galería/i }).click();
+    const galleryImg = page.locator('main button img').first();
+    await expect(galleryImg).toBeVisible({ timeout: 10_000 });
+    const naturalWidth = await galleryImg.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+    expect(naturalWidth).toBeGreaterThan(0);
+    await galleryImg.click();
+    await expect(page.getByRole('button', { name: /Cerrar foto/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByRole('button', { name: /Cerrar foto/i }).click();
+
+    // PERFIL -> cuota de calendario real (sin "alterna"), editar WhatsApp/intolerancias, modal Cambiar contraseña, botón push
+    await page.getByRole('navigation').getByRole('button', { name: /Perfil/i }).click();
+    await expect(page.getByRole('heading', { name: /Anna Soler/i })).toBeVisible();
+    await expect(page.getByText(/clases en calendario/i)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(/alterna/i);
+
+    const phoneInput = page.getByPlaceholder(/Teléfono WhatsApp/i);
+    await phoneInput.fill('+34611223399');
+    await page.getByRole('button', { name: /^Lactosa$/i }).click();
+    await page.getByRole('button', { name: /Guardar contacto y preferencias/i }).click();
+
+    // Botón de notificaciones push presente
+    await expect(
+      page.getByRole('button', { name: /Notificaciones push/i })
+    ).toBeVisible();
+
+    // Modal Cambiar contraseña abre y cierra limpiamente
+    await page.getByRole('button', { name: /Cambiar contraseña/i }).click();
+    await expect(page.getByRole('heading', { name: /Cambiar contraseña/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /Cambiar contraseña/i })).toBeHidden();
+
+    await assertNoHorizontalOverflow(page);
+    guards.assertClean();
+  });
+});

@@ -30,7 +30,7 @@ interface SplashOverlayProps {
   onEnterRole: (role: AppRole) => void;
 }
 
-const ADMIN_DEMO_PIN = '2027';
+const DEMO_ACCESS_PIN = '2027';
 
 const INTOLERANCE_CHIPS = [
   'Gluten',
@@ -85,10 +85,13 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
   const [regWantsShaleta, setRegWantsShaleta] = useState(false);
   const [regShaletaChoice, setRegShaletaChoice] = useState<ShaletaChoice>('PLAN_1_TUE');
 
-  // Admin PIN modal state
-  const [adminPinOpen, setAdminPinOpen] = useState(false);
-  const [adminPin, setAdminPin] = useState('');
-  const [adminPinError, setAdminPinError] = useState(false);
+  // Demo PIN modal state (Coach, Cofounder, Admin)
+  const [pendingPinDemo, setPendingPinDemo] = useState<{
+    title: string;
+    onUnlock: () => void;
+  } | null>(null);
+  const [demoPin, setDemoPin] = useState('');
+  const [demoPinError, setDemoPinError] = useState(false);
 
   useEffect(() => {
     if (phase !== 'preloader') return;
@@ -229,14 +232,22 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     }
   };
 
-  const handleAdminPinSubmit = async (e: React.FormEvent) => {
+  const openPinModal = (title: string, onUnlock: () => void) => {
+    setDemoPin('');
+    setDemoPinError(false);
+    setPendingPinDemo({ title, onUnlock });
+  };
+
+  const handleDemoPinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (adminPin.trim() === ADMIN_DEMO_PIN) {
-      setAdminPinOpen(false);
-      setAdminPinError(false);
-      await enterRoleWithAudio('ADMIN');
+    if (!pendingPinDemo) return;
+    if (demoPin.trim() === DEMO_ACCESS_PIN) {
+      const { onUnlock } = pendingPinDemo;
+      setPendingPinDemo(null);
+      setDemoPinError(false);
+      onUnlock();
     } else {
-      setAdminPinError(true);
+      setDemoPinError(true);
     }
   };
 
@@ -273,22 +284,32 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     {
       id: 'demo-ina',
       title: lang === 'ca' ? 'Professora Coach' : 'Profesora Coach',
-      badge: 'Ina Morales',
+      badge: 'PIN',
       icon: UserCheck,
       accent: 'bg-eucalyptus-soft text-eucalyptus-deep border-eucalyptus/30',
       onClick: () => {
-        enterRoleWithAudio('COACH');
+        openPinModal(
+          lang === 'ca' ? 'Accés Professora Coach' : 'Acceso Profesora Coach',
+          () => {
+            void enterRoleWithAudio('COACH');
+          }
+        );
       },
     },
     {
       id: 'demo-claudia',
       title: lang === 'ca' ? 'Cofundadora Art i Asana' : 'Cofundadora Arte y Asana',
-      badge: 'Clàudia Artista',
+      badge: 'PIN',
       icon: Palette,
       accent: 'bg-terracotta-soft/75 text-terracotta-dark border-terracotta/25',
       onClick: () => {
-        switchDemoStudent('cofounder-claudia');
-        enterRoleWithAudio('COFOUNDER');
+        openPinModal(
+          lang === 'ca' ? 'Accés Cofundadora Art i Asana' : 'Acceso Cofundadora Arte y Asana',
+          () => {
+            switchDemoStudent('cofounder-claudia');
+            void enterRoleWithAudio('COFOUNDER');
+          }
+        );
       },
     },
     {
@@ -298,9 +319,12 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
       icon: Crown,
       accent: 'bg-ochre-soft text-ochre-deep border-ochre/30',
       onClick: () => {
-        setAdminPin('');
-        setAdminPinError(false);
-        setAdminPinOpen(true);
+        openPinModal(
+          lang === 'ca' ? 'Accés Laura · Directora' : 'Acceso Laura · Directora',
+          () => {
+            void enterRoleWithAudio('ADMIN');
+          }
+        );
       },
     },
   ];
@@ -910,9 +934,9 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Admin PIN Modal (2027) */}
+      {/* Demo Access PIN Modal */}
       <AnimatePresence>
-        {adminPinOpen && (
+        {pendingPinDemo && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -920,7 +944,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
             className="absolute inset-0 z-30 bg-ink-obsidian/55 backdrop-blur-sm flex items-center justify-center p-5"
           >
             <motion.form
-              onSubmit={handleAdminPinSubmit}
+              onSubmit={handleDemoPinSubmit}
               initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.94, opacity: 0 }}
@@ -932,7 +956,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
                 </div>
                 <div>
                   <h3 className="font-serif text-[20px] leading-tight text-ink-obsidian">
-                    {lang === 'ca' ? 'Accés Laura · Directora' : 'Acceso Laura · Directora'}
+                    {pendingPinDemo.title}
                   </h3>
                   <p className="text-[11px] text-ink-stone">
                     {lang === 'ca' ? 'Introdueix el codi d’accés' : 'Introduce el código de acceso'}
@@ -946,15 +970,15 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
                   inputMode="numeric"
                   maxLength={8}
                   autoFocus
-                  value={adminPin}
+                  value={demoPin}
                   onChange={(e) => {
-                    setAdminPin(e.target.value);
-                    setAdminPinError(false);
+                    setDemoPin(e.target.value);
+                    setDemoPinError(false);
                   }}
                   placeholder="••••"
                   className="w-full text-center tracking-[0.45em] text-[20px] font-semibold rounded-2xl bg-linen-canvas border border-sand px-4 py-3 text-ink-obsidian focus:outline-none focus:border-terracotta"
                 />
-                {adminPinError && (
+                {demoPinError && (
                   <p className="text-[11px] text-clay text-center mt-1.5 font-medium">
                     {lang === 'ca' ? 'Codi incorrecte. Torna-ho a provar.' : 'Código incorrecto. Inténtalo de nuevo.'}
                   </p>
@@ -964,7 +988,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setAdminPinOpen(false)}
+                  onClick={() => setPendingPinDemo(null)}
                   className="flex-1 py-2.5 rounded-full bg-travertine border border-sand text-[12px] font-semibold text-ink-earth"
                 >
                   {lang === 'ca' ? 'Cancel·lar' : 'Cancelar'}
