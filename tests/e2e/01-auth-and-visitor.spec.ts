@@ -98,10 +98,32 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     await expect(page.getByText(/Tu tarifa activa|2 días\/semana/i).first()).toBeVisible({
       timeout: 10_000,
     });
+    await expect(page.getByRole('heading', { name: /Encuesta de Domingos/i })).toBeVisible({
+      timeout: 10_000,
+    });
 
-    // Verifica acceso a Clases Shaleta M/J
+    // Verifica acceso a Clases Shaleta M/J y Material Necesario
     await page.getByRole('navigation').getByRole('button', { name: /Clases/i }).click();
     await expect(page.getByRole('button', { name: /Shaleta \(M\/J\)/i })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByRole('heading', { name: /Material Necesario/i })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Cambia a Domingos -> Encuesta de Domingos -> vota en el domingo 6/7 (Gallecs) -> pasa a 7/7 live
+    await page.getByRole('button', { name: /^Domingos$/i }).click();
+    const pollCard = page.locator('section[aria-label^="Encuesta de Domingos"]');
+    await expect(pollCard).toBeVisible({ timeout: 10_000 });
+
+    const gallecsRow = pollCard
+      .locator('div.p-3\\.5')
+      .filter({ hasText: /Domingo al Aire Libre · Gallecs/i })
+      .first();
+    await expect(gallecsRow).toBeVisible({ timeout: 10_000 });
+    await gallecsRow.getByRole('button', { name: /Me va bien \(encuesta\)/i }).click();
+    await expect(gallecsRow.getByText(/¡Mín\. 7 alcanzado!/i)).toBeVisible({ timeout: 10_000 });
+    await expect(gallecsRow.getByRole('button', { name: /¡Somos ≥7! Pagar ahora/i })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -203,14 +225,20 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
 
     await page.getByRole('button', { name: /^Lista$/i }).click();
 
+    // Encuesta de Domingos visible arriba de la lista
+    await expect(page.locator('section[aria-label^="Encuesta de Domingos"]')).toBeVisible({
+      timeout: 10_000,
+    });
+
     // Abre Domingo Restaurativo en Sala -> barra de encuesta -> Checkout
     await page.getByRole('button', { name: /Domingo Restaurativo en Sala/i }).first().click();
-    await expect(page.getByText(/pagadas · .* en encuesta \/ mín\. 7/i)).toBeVisible({
+    const evtDialog = page.getByRole('dialog');
+    await expect(evtDialog.getByText(/pagadas · .* en encuesta \/ mín\. 7/i)).toBeVisible({
       timeout: 10_000,
     });
 
     // Botón de reserva (en seed evt-sun-sala ya alcanzó el mínimo de 7: 6 pagadas + 2 encuesta)
-    await page.getByRole('button', { name: /Reservar y pagar/i }).click();
+    await evtDialog.getByRole('button', { name: /Reservar y pagar/i }).click();
 
     // Verifica estrictamente los 3 métodos de pago directos (sin Wallet/Tarjeta/Apple Pay/Google Pay)
     const bizumBtn = page.getByRole('button', { name: /^Bizum$/i });

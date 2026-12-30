@@ -4,6 +4,8 @@ import {
   Banknote,
   Building2,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   CloudRain,
   Copy,
   Download,
@@ -25,10 +27,15 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { calculateEventFinancials, formatEur } from '../../domain/financeMath';
 import {
+  formatHumanDate,
   formatHumanDateRange,
+  formatMonthYearLabel,
   formatWeekdayLong,
+  getSundaysInMonth,
+  getUpcomingPollMonthKey,
   isSunday,
   nearestSunday,
+  shiftYearMonth,
 } from '../../domain/dateUtils';
 import {
   downloadOrShareInstagramCard,
@@ -86,6 +93,7 @@ export const AdminEventsView: React.FC = () => {
     addParticipantToEventAdmin,
     requestSundayMandatoryPayment,
     cancelSundayWithRefunds,
+    createMonthlySundayPoll,
     setArteCofounderAccess,
     upsertScheduleItem,
     deleteScheduleItem,
@@ -178,6 +186,15 @@ export const AdminEventsView: React.FC = () => {
 
   // Sunday cancel confirmation sheet
   const [sundayCancelTarget, setSundayCancelTarget] = useState<StudioEvent | null>(null);
+
+  // Monthly Sunday poll manager & creator state
+  const [pollAdminMonth, setPollAdminMonth] = useState<string>(() => getUpcomingPollMonthKey());
+  const [pollSheetOpen, setPollSheetOpen] = useState(false);
+  const [pollDraftMonth, setPollDraftMonth] = useState<string>(() => getUpcomingPollMonthKey());
+  const [pollDraftRows, setPollDraftRows] = useState<
+    { dateKey: string; enabled: boolean; kind: 'SUNDAY_INDOOR' | 'SUNDAY_GALLECS' }[]
+  >([]);
+  const [pollNotifyStudents, setPollNotifyStudents] = useState(true);
 
   // Private inquiry quotes
   const [inquiryQuotes, setInquiryQuotes] = useState<Record<string, string>>({});
@@ -389,10 +406,111 @@ export const AdminEventsView: React.FC = () => {
   };
 
   const retreats = state.events.filter((e) => e.kind === 'RETREAT');
-  const sundays = state.events.filter(
-    (e) => e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS'
-  );
+  const sundays = state.events
+    .filter((e) => e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS')
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
   const artes = state.events.filter((e) => e.kind === 'ARTE_Y_ASANA');
+
+  const activeSundayByDate = useMemo(() => {
+    const map = new Map<string, StudioEvent>();
+    for (const s of sundays) {
+      if (s.status !== 'CANCELLED') {
+        map.set(s.startDate, s);
+      }
+    }
+    return map;
+  }, [sundays]);
+
+  const buildPollDraftForMonth = (ym: string) => {
+    return getSundaysInMonth(ym).map((dateKey, idx) => {
+      const existing = activeSundayByDate.get(dateKey);
+      return {
+        dateKey,
+        enabled: !existing,
+        kind: existing
+          ? (existing.kind as 'SUNDAY_INDOOR' | 'SUNDAY_GALLECS')
+          : idx % 2 === 0
+            ? ('SUNDAY_INDOOR' as const)
+            : ('SUNDAY_GALLECS' as const),
+      };
+    });
+  };
+
+  const openPollCreatorSheet = () => {
+    const currentMonthSundays = getSundaysInMonth(pollAdminMonth);
+    const hasUnpublished = currentMonthSundays.some((d) => !activeSundayByDate.has(d));
+    const targetMonth = hasUnpublished ? pollAdminMonth : shiftYearMonth(pollAdminMonth, 1);
+    setPollDraftMonth(targetMonth);
+    setPollDraftRows(buildPollDraftForMonth(targetMonth));
+    setPollNotifyStudents(true);
+    setPollSheetOpen(true);
+  };
+
+  const handleChangeDraftPollMonth = (nextYm: string) => {
+    setPollDraftMonth(nextYm);
+    setPollDraftRows(buildPollDraftForMonth(nextYm));
+  };
+
+  const handleSubmitMonthlyPoll = (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = createMonthlySundayPoll({
+      yearMonth: pollDraftMonth,
+      sundayConfigs: pollDraftRows.map((row) => ({
+        dateKey: row.dateKey,
+        kind: row.kind,
+        enabled: row.enabled && !activeSundayByDate.has(row.dateKey),
+        priceCents: row.kind === 'SUNDAY_INDOOR' ? 2000 : 1500,
+      })),
+      notifyStudents: pollNotifyStudents,
+    });
+    setPollAdminMonth(pollDraftMonth);
+    if (created >= 0) {
+      setPollSheetOpen(false);
+    }
+  };
+
+  const handleCopyWhatsAppPoll = async () => {
+    const monthLabel = formatMonthYearLabel(pollAdminMonth, 'es');
+    const monthSunEvents = sundays.filter(
+      (s) => s.startDate.startsWith(pollAdminMonth) && s.status !== 'CANCELLED'
+    );
+    const lines = monthSunEvents.map((s) => {
+      const paid = s.participants.filter(
+        (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'PENDING_VERIFICATION'
+      ).length;
+      const enc = s.participants.filter((p) => p.rosterStatus === 'INTERESTED').length;
+      const venue = s.kind === 'SUNDAY_INDOOR' ? 'Sala' : 'Gallecs';
+      return `• ${formatHumanDate(s.startDate, 'es')} · ${venue} (${s.startTime}) — ${paid + enc}/${s.minParticipants}`;
+    });
+    const appLink = typeof window !== 'undefined' ? window.location.origin : '';
+    const text = [
+      `🌿 *Encuesta de Domingos · ${monthLabel} (Shaleta)*`,
+      lines.length > 0 ? lines.join('\n') : 'Próximamente publicaremos las fechas.',
+      '',
+      'Vota los domingos que te van bien (mínimo 7 personas para confirmar).',
+      appLink ? `👉 ${appLink}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      toast('Texto de encuesta copiado para WhatsApp.', 'success');
+    } catch {
+      toast('No se pudo copiar automáticamente.', 'warning');
+    }
+  };
 
   const handleCreateEvent = (e: React.FormEvent) => {
     e.preventDefault();
@@ -736,6 +854,119 @@ export const AdminEventsView: React.FC = () => {
 
       {sub === 'sundays' && (
         <div className="space-y-3">
+          {/* Monthly Sunday Poll Overview & Creator Card */}
+          <div className="p-4 rounded-3xl bg-gradient-to-br from-terracotta-soft/75 via-linen-ivory to-ochre-soft/50 border border-terracotta/30 shadow-card space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-terracotta-dark">
+                  Gestión de encuesta
+                </span>
+                <h2 className="font-serif text-[22px] leading-tight text-ink-obsidian">
+                  Encuesta mensual de Domingos
+                </h2>
+              </div>
+              <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                <button
+                  type="button"
+                  aria-label="Mes anterior encuesta"
+                  onClick={() => setPollAdminMonth((m) => shiftYearMonth(m, -1))}
+                  className="w-7 h-7 rounded-full bg-linen-ivory border border-sand flex items-center justify-center text-ink-earth"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-[11px] font-semibold text-ink-obsidian px-1 whitespace-nowrap">
+                  {formatMonthYearLabel(pollAdminMonth, 'es')}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Mes siguiente encuesta"
+                  onClick={() => setPollAdminMonth((m) => shiftYearMonth(m, 1))}
+                  className="w-7 h-7 rounded-full bg-linen-ivory border border-sand flex items-center justify-center text-ink-earth"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Compact tally of EVERY real Sunday in pollAdminMonth */}
+            <div className="divide-y divide-sand/60 rounded-2xl bg-linen-ivory/90 border border-sand/80 overflow-hidden">
+              {getSundaysInMonth(pollAdminMonth).map((dateKey) => {
+                const evt = sundays.find((s) => s.startDate === dateKey);
+                if (!evt) {
+                  return (
+                    <div
+                      key={dateKey}
+                      className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px]"
+                    >
+                      <span className="font-medium text-ink-stone tabular-nums">
+                        {formatHumanDate(dateKey, 'es')}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-travertine text-ink-stone text-[10px] font-semibold">
+                        Sin publicar
+                      </span>
+                    </div>
+                  );
+                }
+                const paid = evt.participants.filter(
+                  (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'PENDING_VERIFICATION'
+                ).length;
+                const enc = evt.participants.filter((p) => p.rosterStatus === 'INTERESTED').length;
+                const total = paid + enc;
+                const ok = total >= evt.minParticipants || evt.status === 'QUORUM_MET';
+                return (
+                  <div
+                    key={dateKey}
+                    className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px]"
+                  >
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className="font-semibold text-ink-obsidian tabular-nums shrink-0">
+                        {formatHumanDate(dateKey, 'es')}
+                      </span>
+                      <span className="text-[10px] text-ink-stone truncate">
+                        · {evt.kind === 'SUNDAY_INDOOR' ? 'Sala' : 'Gallecs'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10.5px] text-ink-earth tabular-nums">
+                        {paid} pag + {enc} enc / {evt.minParticipants}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          evt.status === 'CANCELLED'
+                            ? 'bg-clay-soft text-clay'
+                            : ok
+                              ? 'bg-eucalyptus-soft text-eucalyptus-deep'
+                              : 'bg-ochre-soft text-ochre-deep'
+                        }`}
+                      >
+                        {evt.status === 'CANCELLED' ? 'Cancelado' : ok ? '≥7 ✓' : 'Abierta'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={openPollCreatorSheet}
+                className="flex-1 py-2.5 px-3 rounded-full bg-terracotta text-linen-ivory text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-warm active:scale-[0.98]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Crear / publicar encuesta del mes</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyWhatsAppPoll}
+                className="py-2.5 px-3.5 rounded-full bg-linen-ivory border border-sand text-ink-obsidian text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
+              >
+                <Copy className="w-3.5 h-3.5 text-eucalyptus-deep" />
+                <span>Copiar texto para WhatsApp</span>
+              </button>
+            </div>
+          </div>
+
           {sundays.map((evt) => {
             const fin = calculateEventFinancials(evt);
             const confirmedPaidCount = evt.participants.filter(
@@ -2512,6 +2743,135 @@ export const AdminEventsView: React.FC = () => {
           >
             Crear evento
           </button>
+        </form>
+      </BottomSheet>
+
+      {/* Publish Monthly Sunday Poll Sheet */}
+      <BottomSheet
+        open={pollSheetOpen}
+        onClose={() => setPollSheetOpen(false)}
+        title="Publicar encuesta mensual de Domingos"
+        subtitle="Genera todos los domingos reales del mes en un toque"
+      >
+        <form onSubmit={handleSubmitMonthlyPoll} className="space-y-3.5">
+          {/* Month selector */}
+          <div className="flex items-center justify-between p-2.5 rounded-2xl bg-travertine border border-sand">
+            <button
+              type="button"
+              aria-label="Mes anterior borrador"
+              onClick={() => handleChangeDraftPollMonth(shiftYearMonth(pollDraftMonth, -1))}
+              className="w-8 h-8 rounded-full bg-linen-ivory border border-sand flex items-center justify-center text-ink-earth"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="font-serif text-[20px] text-ink-obsidian">
+              {formatMonthYearLabel(pollDraftMonth, 'es')}
+            </span>
+            <button
+              type="button"
+              aria-label="Mes siguiente borrador"
+              onClick={() => handleChangeDraftPollMonth(shiftYearMonth(pollDraftMonth, 1))}
+              className="w-8 h-8 rounded-full bg-linen-ivory border border-sand flex items-center justify-center text-ink-earth"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {pollDraftRows.map((row, idx) => {
+              const alreadyPublished = activeSundayByDate.has(row.dateKey);
+              return (
+                <div
+                  key={row.dateKey}
+                  className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
+                    alreadyPublished
+                      ? 'bg-travertine/60 border-sand/70 opacity-75'
+                      : row.enabled
+                        ? 'bg-linen-ivory border-terracotta/35'
+                        : 'bg-linen-canvas border-sand/70 opacity-70'
+                  }`}
+                >
+                  <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={alreadyPublished}
+                      checked={alreadyPublished ? false : row.enabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setPollDraftRows((curr) =>
+                          curr.map((r, i) => (i === idx ? { ...r, enabled: checked } : r))
+                        );
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-semibold text-ink-obsidian tabular-nums">
+                        {formatHumanDate(row.dateKey, 'es')}
+                      </p>
+                      {alreadyPublished && (
+                        <span className="inline-block text-[10px] font-semibold text-eucalyptus-deep">
+                          Ya publicado
+                        </span>
+                      )}
+                    </div>
+                  </label>
+
+                  {!alreadyPublished && (
+                    <div className="inline-flex p-0.5 rounded-full bg-travertine border border-sand shrink-0">
+                      {(
+                        [
+                          ['SUNDAY_INDOOR', 'Sala (20 €)'],
+                          ['SUNDAY_GALLECS', 'Gallecs (15 €)'],
+                        ] as const
+                      ).map(([kind, label]) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          onClick={() =>
+                            setPollDraftRows((curr) =>
+                              curr.map((r, i) => (i === idx ? { ...r, kind } : r))
+                            )
+                          }
+                          className={`px-2 py-1 rounded-full text-[10px] font-semibold transition-colors ${
+                            row.kind === kind
+                              ? 'bg-ink-obsidian text-linen-ivory'
+                              : 'text-ink-stone'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <label className="flex items-center gap-2 text-[12px] text-ink-earth px-1">
+            <input
+              type="checkbox"
+              checked={pollNotifyStudents}
+              onChange={(e) => setPollNotifyStudents(e.target.checked)}
+            />
+            <span>Enviar aviso a todas las alumnas</span>
+          </label>
+
+          {(() => {
+            const countToCreate = pollDraftRows.filter(
+              (r) => r.enabled && !activeSundayByDate.has(r.dateKey)
+            ).length;
+            return (
+              <button
+                type="submit"
+                disabled={countToCreate === 0}
+                className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold shadow-warm disabled:opacity-45 active:scale-[0.98]"
+              >
+                {countToCreate === 0
+                  ? 'Todos los domingos ya publicados'
+                  : `Publicar encuesta (${countToCreate} ${countToCreate === 1 ? 'domingo' : 'domingos'})`}
+              </button>
+            );
+          })()}
         </form>
       </BottomSheet>
 

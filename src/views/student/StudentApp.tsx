@@ -29,7 +29,7 @@ import { useAppState } from '../../context/AppStateContext';
 import { changeUserPassword, signOutUser } from '../../firebase/auth';
 import { formatEur } from '../../domain/financeMath';
 import { downloadIcsEvent } from '../../domain/calendarExport';
-import { formatHumanDate, formatHumanDateRange } from '../../domain/dateUtils';
+import { formatHumanDate, formatHumanDateRange, formatMonthYearLabel, getUpcomingPollMonthKey } from '../../domain/dateUtils';
 import { getStudentMonthCalendarQuota } from '../../domain/annualCalendar';
 import {
   buildWhatsAppUrl,
@@ -48,6 +48,7 @@ import type { CheckoutPayload } from '../../components/shell/HybridCheckoutSheet
 import { PublicEventSheet } from '../../components/shared/EventDetailContent';
 import { GalleryBrowser } from '../../components/shared/GalleryBrowser';
 import { AnnualCalendarGrid } from '../../components/shared/AnnualCalendarGrid';
+import { SundayMonthlyPollCard } from '../../components/shared/SundayMonthlyPollCard';
 
 interface StudentAppProps {
   onCheckout: (payload: CheckoutPayload) => void;
@@ -225,8 +226,33 @@ export const StudentApp: React.FC<StudentAppProps> = ({
     [isShaletaMember, visibleSessions.upcoming, activeStudent.id]
   );
 
-  const sundayEvents = state.events.filter(
-    (e) => (e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS') && e.status !== 'CANCELLED'
+  const sundayEvents = useMemo(
+    () =>
+      state.events
+        .filter((e) => (e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS') && e.status !== 'CANCELLED')
+        .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+    [state.events]
+  );
+  const pollMonthKey = useMemo(() => {
+    const upcoming = getUpcomingPollMonthKey();
+    if (sundayEvents.some((e) => e.startDate.startsWith(upcoming))) return upcoming;
+    return sundayEvents[0]?.startDate.slice(0, 7) ?? upcoming;
+  }, [sundayEvents]);
+  const pollMonthEvents = useMemo(
+    () => sundayEvents.filter((e) => e.startDate.startsWith(pollMonthKey)),
+    [sundayEvents, pollMonthKey]
+  );
+  const myPollVotesCount = useMemo(
+    () =>
+      pollMonthEvents.filter((e) =>
+        e.participants.some(
+          (p) =>
+            p.userId === activeStudent.id &&
+            p.rosterStatus !== 'CANCELLED' &&
+            p.rosterStatus !== 'TRANSFERRED_OUT'
+        )
+      ).length,
+    [pollMonthEvents, activeStudent.id]
   );
   const retreatAndWorkshopEvents = state.events.filter(
     (e) => e.kind === 'RETREAT' || e.kind === 'ARTE_Y_ASANA'
@@ -649,6 +675,38 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                   </div>
                 )}
 
+                {/* Monthly Sunday Poll Summary Card */}
+                {pollMonthEvents.length > 0 && (
+                  <div className="p-4 rounded-3xl bg-gradient-to-br from-terracotta-soft/80 via-linen-ivory to-ochre-soft/55 border border-terracotta/30 shadow-card space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] uppercase tracking-wider font-bold text-terracotta-dark">
+                          Encuesta mensual · Domingos
+                        </span>
+                        <h2 className="font-serif text-[21px] leading-tight text-ink-obsidian mt-0.5">
+                          Encuesta de Domingos · {formatMonthYearLabel(pollMonthKey, lang)}
+                        </h2>
+                        <p className="text-[11.5px] text-ink-earth mt-0.5">
+                          {pollMonthEvents.length} domingos del mes ·{' '}
+                          {myPollVotesCount > 0
+                            ? `${myPollVotesCount} ${myPollVotesCount === 1 ? 'marcado por ti' : 'marcados por ti'}`
+                            : 'Vota cuáles te van bien (mín. 7)'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClassesSegment('sundays');
+                        setActiveTab('classes');
+                      }}
+                      className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12px] font-semibold shadow-warm active:scale-[0.98]"
+                    >
+                      Votar en la encuesta de domingos
+                    </button>
+                  </div>
+                )}
+
                 {/* Mis Experiencias Inscritas */}
                 <section className="space-y-2.5">
                   <div className="flex items-baseline justify-between">
@@ -704,7 +762,15 @@ export const StudentApp: React.FC<StudentAppProps> = ({
 
             {activeTab === 'classes' && (() => {
               const renderSundayCards = () => (
-                <div className="space-y-3.5">
+                <div className="space-y-4">
+                  <SundayMonthlyPollCard
+                    onCheckout={onCheckout}
+                    onSelectEvent={setSelectedEvent}
+                  />
+                  <div className="pt-1 space-y-3">
+                    <h3 className="font-serif text-[20px] text-ink-obsidian px-1">
+                      Detalle y ubicación de cada domingo
+                    </h3>
                   {sundayEvents.map((evt) => {
                     const me = evt.participants.find(
                       (p) =>
@@ -915,6 +981,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                       </div>
                     );
                   })}
+                  </div>
                 </div>
               );
 

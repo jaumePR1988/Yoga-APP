@@ -242,6 +242,14 @@ test.describe('Laura · Directora (Admin)', () => {
 
     // --- Domingos ---
     await page.getByRole('button', { name: /^Domingos$/i }).click();
+    await expect(page.getByRole('heading', { name: /Encuesta mensual de Domingos/i })).toBeVisible();
+    await page.getByRole('button', { name: /Crear \/ publicar encuesta del mes/i }).click();
+    const pollSheet = page.getByRole('dialog').last();
+    await expect(pollSheet.getByRole('heading', { name: /Publicar encuesta mensual de Domingos/i })).toBeVisible();
+    await pollSheet.getByRole('button', { name: /Publicar encuesta \(/i }).click();
+    await expect(pollSheet).toBeHidden();
+    await expect(page.getByText(/0 pag \+ 0 enc \/ 7/i).first()).toBeVisible();
+
     await expect(page.getByText(/Confirmadas \(pagadas\)/i).first()).toBeVisible();
     await expect(page.getByText(/Encuesta \(sin pagar\)/i).first()).toBeVisible();
 

@@ -110,3 +110,89 @@ export function weekdayCodeFromDateKey(dateKey: string, fallback: Weekday = 'TUE
   if (dow === 2) return 'TUE';
   return fallback;
 }
+
+const LONG_MONTHS = {
+  es: [
+    'Enero',
+    'Febrero',
+    'Marzo',
+    'Abril',
+    'Mayo',
+    'Junio',
+    'Julio',
+    'Agosto',
+    'Septiembre',
+    'Octubre',
+    'Noviembre',
+    'Diciembre',
+  ],
+  ca: [
+    'Gener',
+    'Febrer',
+    'Març',
+    'Abril',
+    'Maig',
+    'Juny',
+    'Juliol',
+    'Agost',
+    'Setembre',
+    'Octubre',
+    'Novembre',
+    'Desembre',
+  ],
+};
+
+/** Returns all real Sunday date keys (YYYY-MM-DD) in a given YYYY-MM month, ascending. */
+export function getSundaysInMonth(yearMonth: string): string[] {
+  const [yStr, mStr] = yearMonth.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
+    return [];
+  }
+  const monthIndex = month - 1;
+  const daysInMonth = new Date(year, monthIndex + 1, 0, 12, 0, 0).getDate();
+  const sundays: string[] = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dt = new Date(year, monthIndex, day, 12, 0, 0);
+    if (dt.getDay() === 0) {
+      sundays.push(toDateKey(dt));
+    }
+  }
+  return sundays;
+}
+
+/** Shifts a YYYY-MM string by deltaMonths (can be negative or positive). */
+export function shiftYearMonth(yearMonth: string, deltaMonths: number): string {
+  const [yStr, mStr] = yearMonth.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  if (!Number.isFinite(year) || !Number.isFinite(month)) {
+    const now = new Date();
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  }
+  const dt = new Date(year, month - 1 + deltaMonths, 1, 12, 0, 0);
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`;
+}
+
+/** Returns current month if at least 2 Sundays remain from `from`, otherwise next month. */
+export function getUpcomingPollMonthKey(from: Date = new Date()): string {
+  const todayKey = toDateKey(from);
+  const currentYm = `${from.getFullYear()}-${pad(from.getMonth() + 1)}`;
+  const remainingSundays = getSundaysInMonth(currentYm).filter((d) => d >= todayKey);
+  if (remainingSundays.length >= 2) {
+    return currentYm;
+  }
+  return shiftYearMonth(currentYm, 1);
+}
+
+/** Formats YYYY-MM as capitalized "Enero 2027" / "Gener 2027". */
+export function formatMonthYearLabel(yearMonth: string, lang: 'es' | 'ca' = 'es'): string {
+  const [yStr, mStr] = yearMonth.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
+    return yearMonth;
+  }
+  return `${LONG_MONTHS[lang][month - 1]} ${year}`;
+}

@@ -15,6 +15,8 @@ import {
   getFirstTuesdayOfNextMonth,
   getNextWeekday,
   getNextWeekendRange,
+  getSundaysInMonth,
+  getUpcomingPollMonthKey,
   toDateKey,
 } from '../domain/dateUtils';
 import { getActiveSessionsInMonth } from '../domain/annualCalendar';
@@ -418,6 +420,7 @@ export function createSeedState(): ShaletaState {
     },
     {
       id: 'stu-prueba',
+      uid: 'WRuqMjy2Cebl0E5InpceVnOTdLV2',
       fullName: 'Alumna Prueba',
       email: 'alumna.prueba@shaleta.es',
       phoneE164: '+34699001122',
@@ -467,15 +470,22 @@ export function createSeedState(): ShaletaState {
   // Build real Tue/Thu sessions for the current month (plus ensure 5th Tuesday demo slot)
   const todayKey = toDateKey(now);
   const tueThus = getMonthTuesThurs(currentYear, currentMonthIdx);
+  const firstUpcomingKey = tueThus.find((item) => item.dateKey >= todayKey)?.dateKey;
   const sessions: RegularSession[] = tueThus.map((item, idx) => {
     const isUpcoming = item.dateKey >= todayKey;
     const roster = students.filter(
       (s) =>
         s.role === 'STUDENT' &&
         (s.plan === 'PLAN_2_DAYS' || s.assignedDays.includes(item.dayOfWeek)) &&
-        (!isUpcoming || s.id !== 'stu-anna')
+        (!isUpcoming || s.id !== 'stu-anna') &&
+        (!isUpcoming || s.id !== 'stu-prueba' || item.dateKey === firstUpcomingKey)
     );
     const subset = idx % 2 === 0 ? roster : roster.slice(0, Math.min(roster.length, 6));
+    // Guarantee stu-prueba stays on the first upcoming session even if subset is sliced to 6
+    const pruebaRec = students.find((s) => s.id === 'stu-prueba');
+    if (item.dateKey === firstUpcomingKey && pruebaRec && !subset.some((s) => s.id === 'stu-prueba')) {
+      subset.push(pruebaRec);
+    }
     const bookings = subset.map((s) => ({
       id: `${item.dateKey}_${s.id}`,
       sessionId: item.dateKey,
@@ -515,7 +525,7 @@ export function createSeedState(): ShaletaState {
   if (tueSessions.length === 4) {
     const fifthDate = getFirstTuesdayOfNextMonth(currentYear, currentMonthIdx);
     const fifthDemoStudents = students
-      .filter((s) => s.role === 'STUDENT' && s.id !== 'stu-anna' && s.plan !== 'NONE')
+      .filter((s) => s.role === 'STUDENT' && s.id !== 'stu-anna' && s.id !== 'stu-prueba' && s.plan !== 'NONE')
       .slice(0, 5);
     sessions.push({
       id: fifthDate,
@@ -557,11 +567,17 @@ export function createSeedState(): ShaletaState {
     nextMaterialSession.extraMaterial = ['Rueda "Wheel"', '2 Bloques'];
   }
 
-  // Sync Anna's bookedSessionIds strictly to sessions where she already has a booking
+  // Sync Anna's and Alumna Prueba's bookedSessionIds strictly to sessions where they have a booking
   const anna = students[0];
   anna.bookedSessionIds = sessions
     .filter((s) => s.bookings.some((b) => b.studentId === anna.id))
     .map((s) => s.id);
+  const alumnaPrueba = students.find((s) => s.id === 'stu-prueba');
+  if (alumnaPrueba) {
+    alumnaPrueba.bookedSessionIds = sessions
+      .filter((s) => s.bookings.some((b) => b.studentId === alumnaPrueba.id))
+      .map((s) => s.id);
+  }
 
   const houses: RetreatHouse[] = [
     {
@@ -619,10 +635,60 @@ export function createSeedState(): ShaletaState {
 
   // Real-calendar dates so every Sunday, Saturday workshop, and Fri-Sun retreat matches the actual calendar
   const retreatRange = getNextWeekendRange(now, 18); // Always Friday -> Sunday
-  const nextSundaySala = getNextWeekday(now, 0, 1); // Next real Sunday
-  const nextSundayGallecs = getNextWeekday(now, 0, 8); // Following real Sunday
+  const pollMonth = getUpcomingPollMonthKey(now);
+  const pollSundays = getSundaysInMonth(pollMonth);
+  const nextSundaySala = pollSundays[0] ?? getNextWeekday(now, 0, 1);
+  const nextSundayGallecs = pollSundays[1] ?? getNextWeekday(now, 0, 8);
   const nextSaturdayWorkshop = getNextWeekday(now, 6, 3); // Next real Saturday
   const nextSaturdayPrivate = getNextWeekday(now, 6, 10); // Following real Saturday
+
+  const byId = (id: string) => students.find((s) => s.id === id)!;
+  const makeSundayParticipant = (
+    eventId: string,
+    id: string,
+    studentId: string,
+    rosterStatus: 'CONFIRMED' | 'PENDING_VERIFICATION' | 'INTERESTED',
+    daysAgo: number,
+    dietaryNotesOverride?: string
+  ) => {
+    const s = byId(studentId);
+    return {
+      id,
+      eventId,
+      userId: s.id,
+      fullName: s.fullName,
+      phoneE164: s.phoneE164,
+      rosterStatus,
+      hasInjuryAlert: Boolean(s.injuries),
+      injurySafetyNote: s.injuries,
+      dietaryIntolerances: s.dietaryIntolerances,
+      dietaryNotes: dietaryNotesOverride ?? s.dietaryNotes,
+      checkedIn: false,
+      transferCount: 0,
+      createdAt: plusDays(-daysAgo),
+    };
+  };
+
+  const makeSundayBilling = (
+    eventId: string,
+    participantId: string,
+    studentId: string,
+    priceCents: number,
+    method: 'BIZUM_P2P' | 'CASH' | 'BANK_TRANSFER' = 'BIZUM_P2P'
+  ) => ({
+    participantId,
+    eventId,
+    userId: studentId,
+    agreedPriceCents: priceCents,
+    roomSupplementCents: 0,
+    depositPaidCents: priceCents,
+    balancePaidCents: 0,
+    refundedCents: 0,
+    balanceDueCents: 0,
+    paymentStatus: 'PAID' as const,
+    paymentTrack: 'MANUAL_ASSISTED' as const,
+    paymentMethod: method,
+  });
 
   const events: StudioEvent[] = [
     {
@@ -643,8 +709,8 @@ export function createSeedState(): ShaletaState {
       status: 'OPEN',
       minParticipants: 8,
       maxParticipants: 12,
-      occupiedCount: 5,
-      confirmedCount: 4,
+      occupiedCount: 6,
+      confirmedCount: 5,
       pendingVerificationCount: 1,
       priceCents: 36000, // 360 €
       depositCents: 12000, // 120 € paga y señal
@@ -680,7 +746,7 @@ export function createSeedState(): ShaletaState {
         { roomId: 'r-oliva-1', label: 'Hab. Olivo (Suite)', capacity: 2, bedConfig: '1 doble + baño', hasPrivateBath: true, supplementCents: 4500, assignedParticipantIds: ['p-ret-1', 'p-ret-5'] },
         { roomId: 'r-oliva-2', label: 'Hab. Lavanda', capacity: 3, bedConfig: '3 individuales', hasPrivateBath: true, supplementCents: 0, assignedParticipantIds: ['p-ret-2', 'p-ret-3'] },
         { roomId: 'r-oliva-3', label: 'Hab. Romero', capacity: 3, bedConfig: '3 individuales', hasPrivateBath: false, supplementCents: 0, assignedParticipantIds: ['p-ret-4'] },
-        { roomId: 'r-oliva-4', label: 'Hab. Encina', capacity: 4, bedConfig: '4 individuales', hasPrivateBath: false, supplementCents: 0, assignedParticipantIds: [] },
+        { roomId: 'r-oliva-4', label: 'Hab. Encina', capacity: 4, bedConfig: '4 individuales', hasPrivateBath: false, supplementCents: 0, assignedParticipantIds: ['p-ret-6'] },
       ],
       scheduleItems: [
         { id: 'sc-1', dayIndex: 1, dayLabel: 'Viernes', startTime: '17:00', endTime: '18:30', title: 'Llegada, infusión y reparto de habitaciones', description: 'Bienvenida cálida junto a la terraza.', category: 'LOGISTICS' },
@@ -704,6 +770,7 @@ export function createSeedState(): ShaletaState {
         { id: 'p-ret-3', eventId: 'evt-retreat-montseny', userId: 'stu-nuria', fullName: 'Núria Vidal', phoneE164: '+34655667788', rosterStatus: 'CONFIRMED', hasInjuryAlert: true, injurySafetyNote: 'Embarazo 2º trimestre', dietaryIntolerances: ['Vegetariana'], dietaryNotes: '', roomId: 'r-oliva-2', checkedIn: false, transferCount: 0, createdAt: plusDays(-5) },
         { id: 'p-ret-4', eventId: 'evt-retreat-montseny', userId: 'stu-alba', fullName: 'Alba Ferrer', phoneE164: '+34699001122', rosterStatus: 'CONFIRMED', hasInjuryAlert: true, injurySafetyNote: 'Cervicalgia postural', dietaryIntolerances: ['Gluten', 'Lactosa'], dietaryNotes: 'Muy agradecida con opciones suaves', roomId: 'r-oliva-3', checkedIn: false, transferCount: 0, createdAt: plusDays(-3) },
         { id: 'p-ret-5', eventId: 'evt-retreat-montseny', userId: 'stu-mireia', fullName: 'Mireia Costa', phoneE164: '+34688990011', rosterStatus: 'PENDING_VERIFICATION', hasInjuryAlert: false, injurySafetyNote: '', dietaryIntolerances: [], dietaryNotes: '', roomId: 'r-oliva-1', checkedIn: false, transferCount: 0, createdAt: plusDays(-1) },
+        { id: 'p-ret-6', eventId: 'evt-retreat-montseny', userId: 'stu-prueba', fullName: 'Alumna Prueba', phoneE164: '+34699001122', rosterStatus: 'CONFIRMED', hasInjuryAlert: true, injurySafetyNote: 'Molestia leve cervical', dietaryIntolerances: ['Gluten'], dietaryNotes: 'Opciones sin gluten', roomId: 'r-oliva-4', checkedIn: false, transferCount: 0, createdAt: plusDays(-2) },
       ],
       participantBilling: {
         'p-ret-1': { participantId: 'p-ret-1', eventId: 'evt-retreat-montseny', userId: 'stu-anna', agreedPriceCents: 36000, roomSupplementCents: 4500, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 28500, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-ANNA' },
@@ -711,6 +778,7 @@ export function createSeedState(): ShaletaState {
         'p-ret-3': { participantId: 'p-ret-3', eventId: 'evt-retreat-montseny', userId: 'stu-nuria', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 24000, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BANK_TRANSFER', paymentReference: 'SHALETA-RET-NURIA' },
         'p-ret-4': { participantId: 'p-ret-4', eventId: 'evt-retreat-montseny', userId: 'stu-alba', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 24000, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-ALBA' },
         'p-ret-5': { participantId: 'p-ret-5', eventId: 'evt-retreat-montseny', userId: 'stu-mireia', agreedPriceCents: 36000, roomSupplementCents: 4500, depositPaidCents: 0, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 40500, paymentStatus: 'PENDING_VERIFICATION', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-MIREIA-7K' },
+        'p-ret-6': { participantId: 'p-ret-6', eventId: 'evt-retreat-montseny', userId: 'stu-prueba', agreedPriceCents: 36000, roomSupplementCents: 0, depositPaidCents: 12000, balancePaidCents: 0, refundedCents: 0, balanceDueCents: 24000, paymentStatus: 'PARTIAL', paymentTrack: 'MANUAL_ASSISTED', paymentMethod: 'BIZUM_P2P', paymentReference: 'SHALETA-RET-PRUEBA' },
       },
       createdAt: plusDays(-20),
     },
@@ -728,8 +796,8 @@ export function createSeedState(): ShaletaState {
       startTime: '10:30',
       endTime: '12:00',
       nights: 0,
-      accountingMonth: ym,
-      status: 'OPEN',
+      accountingMonth: pollMonth,
+      status: 'QUORUM_MET',
       minParticipants: 7,
       maxParticipants: 14,
       occupiedCount: 6,
@@ -798,12 +866,12 @@ export function createSeedState(): ShaletaState {
       startTime: '09:30',
       endTime: '11:00',
       nights: 0,
-      accountingMonth: ym,
-      status: 'QUORUM_MET',
+      accountingMonth: pollMonth,
+      status: 'OPEN',
       minParticipants: 7,
       maxParticipants: null, // open / configurable
-      occupiedCount: 8,
-      confirmedCount: 8,
+      occupiedCount: 4,
+      confirmedCount: 4,
       pendingVerificationCount: 0,
       priceCents: 1500, // 15 €
       depositCents: 1500,
@@ -831,42 +899,206 @@ export function createSeedState(): ShaletaState {
       rooms: [],
       scheduleItems: [],
       expenses: [],
-      participants: students.slice(0, 8).map((s, i) => ({
-        id: `p-gal-${i + 1}`,
-        eventId: 'evt-sun-gallecs',
-        userId: s.id,
-        fullName: s.fullName,
-        phoneE164: s.phoneE164,
-        rosterStatus: 'CONFIRMED',
-        hasInjuryAlert: Boolean(s.injuries),
-        injurySafetyNote: s.injuries,
-        dietaryIntolerances: s.dietaryIntolerances,
-        dietaryNotes: s.dietaryNotes,
-        checkedIn: false,
-        transferCount: 0,
-        createdAt: plusDays(-4),
-      })),
-      participantBilling: Object.fromEntries(
-        students.slice(0, 8).map((s, i) => [
-          `p-gal-${i + 1}`,
-          {
-            participantId: `p-gal-${i + 1}`,
-            eventId: 'evt-sun-gallecs',
-            userId: s.id,
-            agreedPriceCents: 1500,
-            roomSupplementCents: 0,
-            depositPaidCents: 1500,
-            balancePaidCents: 0,
-            refundedCents: 0,
-            balanceDueCents: 0,
-            paymentStatus: 'PAID' as const,
-            paymentTrack: 'MANUAL_ASSISTED' as const,
-            paymentMethod: 'BIZUM_P2P' as const,
-          },
-        ])
-      ),
+      participants: [
+        makeSundayParticipant('evt-sun-gallecs', 'p-gal-1', 'stu-clara', 'CONFIRMED', 4),
+        makeSundayParticipant('evt-sun-gallecs', 'p-gal-2', 'stu-marta', 'CONFIRMED', 4),
+        makeSundayParticipant('evt-sun-gallecs', 'p-gal-3', 'stu-nuria', 'CONFIRMED', 3),
+        makeSundayParticipant('evt-sun-gallecs', 'p-gal-4', 'stu-julia', 'CONFIRMED', 3),
+        makeSundayParticipant('evt-sun-gallecs', 'p-gal-5', 'stu-elena', 'INTERESTED', 2, 'Votó en encuesta mensual'),
+        makeSundayParticipant('evt-sun-gallecs', 'p-gal-6', 'stu-eva', 'INTERESTED', 1, 'Votó en encuesta mensual'),
+      ],
+      participantBilling: {
+        'p-gal-1': makeSundayBilling('evt-sun-gallecs', 'p-gal-1', 'stu-clara', 1500, 'BIZUM_P2P'),
+        'p-gal-2': makeSundayBilling('evt-sun-gallecs', 'p-gal-2', 'stu-marta', 1500, 'CASH'),
+        'p-gal-3': makeSundayBilling('evt-sun-gallecs', 'p-gal-3', 'stu-nuria', 1500, 'BANK_TRANSFER'),
+        'p-gal-4': makeSundayBilling('evt-sun-gallecs', 'p-gal-4', 'stu-julia', 1500, 'BIZUM_P2P'),
+      },
       createdAt: plusDays(-9),
     },
+    ...(pollSundays[2]
+      ? [
+          {
+            id: 'evt-sun-poll-3',
+            kind: 'SUNDAY_INDOOR' as const,
+            isPublic: true,
+            title: 'Domingo Vinyasa Suave · Sala',
+            summary: 'Flujo pausado y consciente con soporte de bloques y savasana aromático.',
+            description:
+              'Sesión de encuesta mensual en Espai Shaleta. Mínimo 7 personas para confirmarse y máximo 14 plazas en sala. Si no se llega al mínimo se devuelve el importe.',
+            coverImageUrl: '/images/sunday-sala.jpg',
+            startDate: pollSundays[2],
+            endDate: pollSundays[2],
+            startTime: '10:30',
+            endTime: '12:00',
+            nights: 0,
+            accountingMonth: pollMonth,
+            status: 'OPEN' as const,
+            minParticipants: 7,
+            maxParticipants: 14,
+            occupiedCount: 2,
+            confirmedCount: 2,
+            pendingVerificationCount: 0,
+            priceCents: 2000,
+            depositCents: 2000,
+            targetMinProfitCents: 0,
+            roomCostCents: 2400,
+            includeTaxAndFees: false,
+            ivaRate: 0.21,
+            gatewayFeeRate: 0.015,
+            gatewayFeeFixedCents: 25,
+            collaboratorMode: 'NONE' as const,
+            collaboratorValue: 0,
+            organizersCount: 1,
+            location: {
+              publicArea: 'Mollet del Vallès · Espai Shaleta',
+              exactName: 'Espai Shaleta (Sala Principal)',
+              address: 'Carrer de l’Harmonia 18, Mollet del Vallès, 08100 Barcelona',
+              googleMapsUrl: 'https://maps.google.com/?q=Mollet+del+Valles+Barcelona',
+              accessNotes: 'Sala calefactada con suelo de roble y material incluido.',
+            },
+            locationVisibility: 'PUBLIC' as const,
+            canvaAsset: null,
+            assignedCoachIds: ['coach-ina'],
+            coachNames: ['Laura Griera'],
+            cancellationPolicy: 'NO_CANCELLATION' as const,
+            rooms: [],
+            scheduleItems: [],
+            expenses: [
+              { id: 'ex-sp3-1', label: 'Alquiler sala domingo (1 h)', category: 'ROOM_RENT' as const, costMode: 'FIXED' as const, includesOrganizers: false, estimatedAmountCents: 2400, paidAmountCents: 0, paymentStatus: 'PENDING' as const },
+            ],
+            participants: [
+              makeSundayParticipant('evt-sun-poll-3', 'p-sp3-1', 'stu-marta', 'CONFIRMED', 3),
+              makeSundayParticipant('evt-sun-poll-3', 'p-sp3-2', 'stu-nuria', 'CONFIRMED', 2),
+              makeSundayParticipant('evt-sun-poll-3', 'p-sp3-3', 'stu-clara', 'INTERESTED', 2, 'Votó en encuesta mensual'),
+              makeSundayParticipant('evt-sun-poll-3', 'p-sp3-4', 'stu-elena', 'INTERESTED', 1, 'Votó en encuesta mensual'),
+            ],
+            participantBilling: {
+              'p-sp3-1': makeSundayBilling('evt-sun-poll-3', 'p-sp3-1', 'stu-marta', 2000, 'BIZUM_P2P'),
+              'p-sp3-2': makeSundayBilling('evt-sun-poll-3', 'p-sp3-2', 'stu-nuria', 2000, 'CASH'),
+            },
+            createdAt: plusDays(-8),
+          },
+        ]
+      : []),
+    ...(pollSundays[3]
+      ? [
+          {
+            id: 'evt-sun-poll-4',
+            kind: 'SUNDAY_GALLECS' as const,
+            isPublic: true,
+            title: 'Domingo Respiración & Calma · Gallecs',
+            summary: 'Pranayama, movilidad suave y caminata meditativa entre campos.',
+            description:
+              'Encuentro al aire libre en Gallecs dentro de la encuesta mensual. Trae tu esterilla, agua y ropa cómoda. Mínimo 7 personas para salir adelante.',
+            coverImageUrl: '/images/gallecs-outdoor.jpg',
+            startDate: pollSundays[3],
+            endDate: pollSundays[3],
+            startTime: '09:30',
+            endTime: '11:00',
+            nights: 0,
+            accountingMonth: pollMonth,
+            status: 'OPEN' as const,
+            minParticipants: 7,
+            maxParticipants: null,
+            occupiedCount: 1,
+            confirmedCount: 1,
+            pendingVerificationCount: 0,
+            priceCents: 1500,
+            depositCents: 1500,
+            targetMinProfitCents: 0,
+            roomCostCents: 0,
+            includeTaxAndFees: false,
+            ivaRate: 0.21,
+            gatewayFeeRate: 0.015,
+            gatewayFeeFixedCents: 25,
+            collaboratorMode: 'NONE' as const,
+            collaboratorValue: 0,
+            organizersCount: 1,
+            location: {
+              publicArea: 'Espai Rural de Gallecs',
+              exactName: 'Prado junto a Santa Maria de Gallecs',
+              address: 'Camí de Gallecs, 08100 Mollet del Vallès, Barcelona',
+              googleMapsUrl: 'https://maps.google.com/?q=Santa+Maria+de+Gallecs',
+              accessNotes: 'Punto de encuentro junto a la iglesia románica de Santa Maria.',
+            },
+            locationVisibility: 'PUBLIC' as const,
+            canvaAsset: null,
+            assignedCoachIds: ['coach-ina'],
+            coachNames: ['Laura Griera'],
+            cancellationPolicy: 'NO_CANCELLATION' as const,
+            rooms: [],
+            scheduleItems: [],
+            expenses: [],
+            participants: [
+              makeSundayParticipant('evt-sun-poll-4', 'p-sp4-1', 'stu-julia', 'CONFIRMED', 2),
+              makeSundayParticipant('evt-sun-poll-4', 'p-sp4-2', 'stu-alba', 'INTERESTED', 1, 'Votó en encuesta mensual'),
+            ],
+            participantBilling: {
+              'p-sp4-1': makeSundayBilling('evt-sun-poll-4', 'p-sp4-1', 'stu-julia', 1500, 'BIZUM_P2P'),
+            },
+            createdAt: plusDays(-7),
+          },
+        ]
+      : []),
+    ...(pollSundays[4]
+      ? [
+          {
+            id: 'evt-sun-poll-5',
+            kind: 'SUNDAY_INDOOR' as const,
+            isPublic: true,
+            title: 'Domingo Yin & Silencio · Sala',
+            summary: 'Posturas restaurativas largas para cerrar el mes en calma.',
+            description:
+              'Quinto domingo del mes incluido en la encuesta mensual. Mínimo 7 personas para confirmarse y máximo 14 en sala.',
+            coverImageUrl: '/images/sunday-sala.jpg',
+            startDate: pollSundays[4],
+            endDate: pollSundays[4],
+            startTime: '10:30',
+            endTime: '12:00',
+            nights: 0,
+            accountingMonth: pollMonth,
+            status: 'OPEN' as const,
+            minParticipants: 7,
+            maxParticipants: 14,
+            occupiedCount: 0,
+            confirmedCount: 0,
+            pendingVerificationCount: 0,
+            priceCents: 2000,
+            depositCents: 2000,
+            targetMinProfitCents: 0,
+            roomCostCents: 2400,
+            includeTaxAndFees: false,
+            ivaRate: 0.21,
+            gatewayFeeRate: 0.015,
+            gatewayFeeFixedCents: 25,
+            collaboratorMode: 'NONE' as const,
+            collaboratorValue: 0,
+            organizersCount: 1,
+            location: {
+              publicArea: 'Mollet del Vallès · Espai Shaleta',
+              exactName: 'Espai Shaleta (Sala Principal)',
+              address: 'Carrer de l’Harmonia 18, Mollet del Vallès, 08100 Barcelona',
+              googleMapsUrl: 'https://maps.google.com/?q=Mollet+del+Valles+Barcelona',
+              accessNotes: 'Sala calefactada con suelo de roble y material incluido.',
+            },
+            locationVisibility: 'PUBLIC' as const,
+            canvaAsset: null,
+            assignedCoachIds: ['coach-ina'],
+            coachNames: ['Laura Griera'],
+            cancellationPolicy: 'NO_CANCELLATION' as const,
+            rooms: [],
+            scheduleItems: [],
+            expenses: [
+              { id: 'ex-sp5-1', label: 'Alquiler sala domingo (1 h)', category: 'ROOM_RENT' as const, costMode: 'FIXED' as const, includesOrganizers: false, estimatedAmountCents: 2400, paidAmountCents: 0, paymentStatus: 'PENDING' as const },
+            ],
+            participants: [
+              makeSundayParticipant('evt-sun-poll-5', 'p-sp5-1', 'stu-sofia', 'INTERESTED', 1, 'Votó en encuesta mensual'),
+            ],
+            participantBilling: {},
+            createdAt: plusDays(-6),
+          },
+        ]
+      : []),
     {
       id: 'evt-arte-asana',
       kind: 'ARTE_Y_ASANA',

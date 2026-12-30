@@ -23,7 +23,11 @@ import {
   isLastMondayOfMonth,
 } from '../domain/annualCalendar';
 import { calculateEffectiveMonth, generatePaymentReference } from '../domain/quotaRules';
-import { formatHumanDate, weekdayCodeFromDateKey } from '../domain/dateUtils';
+import {
+  formatHumanDate,
+  formatMonthYearLabel,
+  weekdayCodeFromDateKey,
+} from '../domain/dateUtils';
 import type {
   AppNotification,
   AppRole,
@@ -134,6 +138,43 @@ function resolveCoachDisplayName(
   }
   const match = students.find((s) => s.id === coachId || s.uid === coachId);
   return match?.fullName || founderName;
+}
+
+function mergeFetchedProfile(
+  students: StudentRecord[],
+  profile: StudentRecord,
+  uid: string
+): { nextStudents: StudentRecord[]; activeId: string } {
+  const idx = students.findIndex(
+    (s) =>
+      s.id === profile.id ||
+      s.uid === uid ||
+      (profile.email && s.email.toLowerCase() === profile.email.toLowerCase())
+  );
+  if (idx >= 0) {
+    const existing = students[idx];
+    const stableId = existing.id;
+    const merged: StudentRecord = {
+      ...existing,
+      ...profile,
+      id: stableId,
+      uid,
+      bookedSessionIds:
+        existing.bookedSessionIds.length > 0
+          ? existing.bookedSessionIds
+          : profile.bookedSessionIds,
+      monthlyPaymentMonth: existing.monthlyPaymentMonth || profile.monthlyPaymentMonth,
+    };
+    return {
+      nextStudents: students.map((s, i) => (i === idx ? merged : s)),
+      activeId: stableId,
+    };
+  }
+  const inserted: StudentRecord = { ...profile, uid };
+  return {
+    nextStudents: [inserted, ...students],
+    activeId: inserted.id,
+  };
 }
 
 interface AppContextValue {
@@ -290,6 +331,19 @@ interface AppContextValue {
   ) => void;
   requestSundayMandatoryPayment: (eventId: string) => void;
   cancelSundayWithRefunds: (eventId: string) => void;
+  createMonthlySundayPoll: (args: {
+    yearMonth: string;
+    sundayConfigs: {
+      dateKey: string;
+      kind: 'SUNDAY_INDOOR' | 'SUNDAY_GALLECS';
+      enabled: boolean;
+      title?: string;
+      startTime?: string;
+      endTime?: string;
+      priceCents?: number;
+    }[];
+    notifyStudents?: boolean;
+  }) => number;
   updateEventFinancialsConfig: (
     eventId: string,
     patch: Partial<Pick<StudioEvent, 'priceCents' | 'depositCents' | 'targetMinProfitCents' | 'roomCostCents' | 'includeTaxAndFees' | 'collaboratorMode' | 'collaboratorValue' | 'organizersCount' | 'houseSnapshot' | 'houseId' | 'nights' | 'maxParticipants' | 'minParticipants' | 'location' | 'locationVisibility' | 'canvaAsset' | 'rainAlertTriggered' | 'isPublic'>>
@@ -400,21 +454,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             const fetched = await fetchUserRoleAndProfile(user.uid);
             if (fetched?.profile) {
               const profile = fetched.profile;
-              setState((prev) => {
-                const idx = prev.students.findIndex(
-                  (s) =>
-                    s.id === profile.id ||
-                    s.uid === user.uid ||
-                    (profile.email && s.email.toLowerCase() === profile.email.toLowerCase())
-                );
-                const nextStudents =
-                  idx >= 0
-                    ? prev.students.map((s, i) => (i === idx ? { ...s, ...profile } : s))
-                    : [profile, ...prev.students];
-                return { ...prev, students: nextStudents };
-              });
+              const { activeId } = mergeFetchedProfile(studentsRef.current, profile, user.uid);
+              setState((prev) => ({
+                ...prev,
+                students: mergeFetchedProfile(prev.students, profile, user.uid).nextStudents,
+              }));
               if (fetched.role === 'STUDENT' || fetched.role === 'COFOUNDER') {
-                setActiveStudentId(profile.id);
+                setActiveStudentId(activeId);
               } else if (fetched.role === 'COACH') {
                 setActiveCoachId(user.uid);
               }
@@ -687,21 +733,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (fetched) {
             if (fetched.profile) {
               const profile = fetched.profile;
-              setState((prev) => {
-                const idx = prev.students.findIndex(
-                  (s) =>
-                    s.id === profile.id ||
-                    s.uid === authRes.user!.uid ||
-                    (profile.email && s.email.toLowerCase() === profile.email.toLowerCase())
-                );
-                const nextStudents =
-                  idx >= 0
-                    ? prev.students.map((s, i) => (i === idx ? { ...s, ...profile } : s))
-                    : [profile, ...prev.students];
-                return { ...prev, students: nextStudents };
-              });
+              const { activeId } = mergeFetchedProfile(studentsRef.current, profile, authRes.user.uid);
+              setState((prev) => ({
+                ...prev,
+                students: mergeFetchedProfile(prev.students, profile, authRes.user!.uid).nextStudents,
+              }));
               if (fetched.role === 'STUDENT' || fetched.role === 'COFOUNDER') {
-                setActiveStudentId(profile.id);
+                setActiveStudentId(activeId);
               }
               if (fetched.role === 'COACH') {
                 setActiveCoachId(authRes.user.uid);
@@ -747,8 +785,42 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return { ok: true, role: localMatch.role };
         }
 
+        // Unknown authenticated user: create isolated profile record so a stale demo studentId never leaks
+        const nowIso = new Date().toISOString();
+        const fallbackStudent: StudentRecord = {
+          id: authRes.user.uid,
+          uid: authRes.user.uid,
+          fullName: authRes.user.displayName || cleanEmail.split('@')[0],
+          email: cleanEmail,
+          phoneE164: '',
+          role: 'STUDENT',
+          plan: 'NONE',
+          assignedDays: [],
+          monthlyPriceCents: 0,
+          monthlyPaymentStatus: 'UPCOMING',
+          monthlyPaymentMonth: nowIso.slice(0, 7),
+          sessionsUsedByWeekday: { TUE: 0, THU: 0 },
+          bookedSessionIds: [],
+          extraDropInSessionIds: [],
+          pendingChange: null,
+          injuries: '',
+          medicalNotes: '',
+          dietaryIntolerances: [],
+          dietaryNotes: '',
+          adminNotes: '',
+          active: true,
+          createdAt: nowIso,
+        };
+        setState((prev) => ({
+          ...prev,
+          students: [
+            fallbackStudent,
+            ...prev.students.filter((s) => s.id !== fallbackStudent.id),
+          ],
+        }));
+        setActiveStudentId(authRes.user.uid);
         setRole('STUDENT');
-        toast(`Bienvenida, ${authRes.user.displayName || 'Shaleta'}.`, 'success');
+        toast(`Bienvenida, ${fallbackStudent.fullName}.`, 'success');
         return { ok: true, role: 'STUDENT' };
       }
 
@@ -1317,7 +1389,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         const quorumCount = nextParticipants.filter(
-          (p) => p.rosterStatus === 'CONFIRMED' || p.rosterStatus === 'INTERESTED'
+          (p) =>
+            p.rosterStatus === 'CONFIRMED' ||
+            p.rosterStatus === 'PENDING_VERIFICATION' ||
+            p.rosterStatus === 'INTERESTED'
         ).length;
 
         if (quorumCount >= evt.minParticipants && evt.status !== 'CANCELLED' && evt.status !== 'COMPLETED') {
@@ -3283,6 +3358,168 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [isAdminAuthenticated, toast]
   );
 
+  const createMonthlySundayPoll = useCallback(
+    (args: {
+      yearMonth: string;
+      sundayConfigs: {
+        dateKey: string;
+        kind: 'SUNDAY_INDOOR' | 'SUNDAY_GALLECS';
+        enabled: boolean;
+        title?: string;
+        startTime?: string;
+        endTime?: string;
+        priceCents?: number;
+      }[];
+      notifyStudents?: boolean;
+    }): number => {
+      let createdCount = 0;
+      const monthLabel = formatMonthYearLabel(args.yearMonth, 'es');
+      setState((prev) => {
+        const existingActiveDates = new Set(
+          prev.events
+            .filter(
+              (e) =>
+                (e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS') &&
+                e.status !== 'CANCELLED'
+            )
+            .map((e) => e.startDate)
+        );
+        const nowIso = new Date().toISOString();
+        const createdEvents: StudioEvent[] = [];
+
+        for (const cfg of args.sundayConfigs) {
+          if (!cfg.enabled) continue;
+          if (!cfg.dateKey.startsWith(args.yearMonth)) continue;
+          if (existingActiveDates.has(cfg.dateKey)) continue;
+          const isIndoor = cfg.kind === 'SUNDAY_INDOOR';
+          const priceCents =
+            typeof cfg.priceCents === 'number' && cfg.priceCents >= 0
+              ? cfg.priceCents
+              : isIndoor
+                ? 2000
+                : 1500;
+          const defaultTitle = isIndoor
+            ? `Domingo en Sala · ${formatHumanDate(cfg.dateKey, 'es')}`
+            : `Domingo en Gallecs · ${formatHumanDate(cfg.dateKey, 'es')}`;
+
+          createdEvents.push({
+            id: `evt-sun-${cfg.dateKey}-${isIndoor ? 'sala' : 'gallecs'}`,
+            kind: cfg.kind,
+            isPublic: true,
+            title: cfg.title?.trim() || defaultTitle,
+            summary: isIndoor
+              ? 'Sesión dominical en Espai Shaleta dentro de la encuesta mensual.'
+              : 'Práctica al aire libre en Gallecs dentro de la encuesta mensual.',
+            description: isIndoor
+              ? 'Sesión de domingo en sala cálida. Mínimo 7 personas y máximo 14. Vota en la encuesta mensual; al llegar a 7 el pago es obligatorio. Si no se llega al mínimo devolvemos el importe.'
+              : 'Práctica orgánica al aire libre en Gallecs. Trae tu esterilla, agua y ropa cómoda. Mínimo 7 personas para confirmarse. En caso de lluvia ofrecemos reembolso o bono.',
+            coverImageUrl: isIndoor ? '/images/sunday-sala.jpg' : '/images/gallecs-outdoor.jpg',
+            startDate: cfg.dateKey,
+            endDate: cfg.dateKey,
+            startTime: cfg.startTime || (isIndoor ? '10:30' : '09:30'),
+            endTime: cfg.endTime || (isIndoor ? '12:00' : '11:00'),
+            nights: 0,
+            accountingMonth: args.yearMonth,
+            status: 'OPEN',
+            minParticipants: 7,
+            maxParticipants: isIndoor ? 14 : null,
+            occupiedCount: 0,
+            confirmedCount: 0,
+            pendingVerificationCount: 0,
+            priceCents,
+            depositCents: priceCents,
+            targetMinProfitCents: 0,
+            roomCostCents: isIndoor ? prev.settings.hourlyRoomCostCents : 0,
+            includeTaxAndFees: false,
+            ivaRate: 0.21,
+            gatewayFeeRate: 0.015,
+            gatewayFeeFixedCents: 25,
+            collaboratorMode: 'NONE',
+            collaboratorValue: 0,
+            organizersCount: 1,
+            location: isIndoor
+              ? {
+                  publicArea: 'Mollet del Vallès · Espai Shaleta',
+                  exactName: 'Espai Shaleta (Sala Principal)',
+                  address: prev.settings.studioLocation.address,
+                  googleMapsUrl: prev.settings.studioLocation.googleMapsUrl,
+                  accessNotes: 'Sala calefactada con suelo de roble y material incluido.',
+                }
+              : {
+                  publicArea: 'Espai Rural de Gallecs',
+                  exactName: 'Prado junto a Santa Maria de Gallecs',
+                  address: 'Camí de Gallecs, 08100 Mollet del Vallès, Barcelona',
+                  googleMapsUrl: 'https://maps.google.com/?q=Santa+Maria+de+Gallecs',
+                  accessNotes: 'Punto de encuentro junto a la iglesia románica de Santa Maria.',
+                },
+            locationVisibility: 'PUBLIC',
+            canvaAsset: null,
+            assignedCoachIds: ['coach-ina'],
+            coachNames: [prev.settings.founderName],
+            cancellationPolicy: 'NO_CANCELLATION',
+            rooms: [],
+            scheduleItems: [],
+            expenses: isIndoor
+              ? [
+                  {
+                    id: `ex-sun-${cfg.dateKey}-room`,
+                    label: 'Alquiler sala domingo (1 h)',
+                    category: 'ROOM_RENT',
+                    costMode: 'FIXED',
+                    includesOrganizers: false,
+                    estimatedAmountCents: prev.settings.hourlyRoomCostCents,
+                    paidAmountCents: 0,
+                    paymentStatus: 'PENDING',
+                  },
+                ]
+              : [],
+            participants: [],
+            participantBilling: {},
+            createdAt: nowIso,
+          });
+          existingActiveDates.add(cfg.dateKey);
+        }
+
+        createdCount = createdEvents.length;
+        if (createdCount === 0) return prev;
+
+        const nextNotifs =
+          args.notifyStudents !== false
+            ? [
+                {
+                  id: `not-poll-${Date.now()}`,
+                  recipientScope: 'ALL_STUDENTS' as const,
+                  title: `Encuesta de Domingos · ${monthLabel}`,
+                  body: `Ya puedes marcar los ${createdCount} domingos de ${monthLabel} que te van bien en Clases → Domingos. Mínimo 7 personas por sesión.`,
+                  kind: 'QUORUM_ALERT' as const,
+                  senderRole: 'ADMIN' as const,
+                  senderName: prev.settings.founderName,
+                  read: false,
+                  createdAt: nowIso,
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications;
+
+        return {
+          ...prev,
+          events: [...prev.events, ...createdEvents].sort((a, b) =>
+            a.startDate.localeCompare(b.startDate)
+          ),
+          notifications: nextNotifs,
+        };
+      });
+
+      if (createdCount > 0) {
+        toast(`Encuesta publicada con ${createdCount} domingos de ${monthLabel}.`, 'success');
+      } else {
+        toast(`Todos los domingos seleccionados de ${monthLabel} ya estaban publicados.`, 'calm');
+      }
+      return createdCount;
+    },
+    [toast]
+  );
+
   const computeExpenseTotalCents = (evt: StudioEvent, ex: EventExpense): number => {
     if (ex.costMode === 'FIXED') return ex.estimatedAmountCents;
     const activePax = evt.participants.filter(
@@ -3936,6 +4173,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addParticipantToEventAdmin,
       requestSundayMandatoryPayment,
       cancelSundayWithRefunds,
+      createMonthlySundayPoll,
       updateEventFinancialsConfig,
       upsertEventExpense,
       deleteEventExpense,
@@ -4015,6 +4253,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addParticipantToEventAdmin,
       requestSundayMandatoryPayment,
       cancelSundayWithRefunds,
+      createMonthlySundayPoll,
       updateEventFinancialsConfig,
       upsertEventExpense,
       deleteEventExpense,

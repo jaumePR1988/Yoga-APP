@@ -15,7 +15,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { useYogaAudio } from '../../audio/AudioContext';
 import { useAppState } from '../../context/AppStateContext';
 import { formatEur } from '../../domain/financeMath';
-import { formatHumanDateRange } from '../../domain/dateUtils';
+import { formatHumanDateRange, formatMonthYearLabel, getUpcomingPollMonthKey } from '../../domain/dateUtils';
 import { buildWhatsAppUrl } from '../../domain/quotaRules';
 import { signInWithGoogle } from '../../firebase/auth';
 import type { EventKind, StudioEvent } from '../../types/domain';
@@ -27,6 +27,7 @@ import type { CheckoutPayload } from '../../components/shell/HybridCheckoutSheet
 import { PublicEventSheet } from '../../components/shared/EventDetailContent';
 import { GalleryBrowser } from '../../components/shared/GalleryBrowser';
 import { AnnualCalendarGrid } from '../../components/shared/AnnualCalendarGrid';
+import { SundayMonthlyPollCard } from '../../components/shared/SundayMonthlyPollCard';
 
 const INTOLERANCE_OPTIONS = ['Gluten', 'Lactosa', 'Frutos secos', 'Vegetariana', 'Vegana'];
 
@@ -210,6 +211,46 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({
                   </div>
                 </section>
 
+                {/* Monthly Sunday Poll CTA Card */}
+                {(() => {
+                  const sunList = publicEvents.filter(
+                    (e) => e.kind === 'SUNDAY_INDOOR' || e.kind === 'SUNDAY_GALLECS'
+                  );
+                  if (sunList.length === 0) return null;
+                  const upcomingYm = getUpcomingPollMonthKey();
+                  const pollYm = sunList.some((e) => e.startDate.startsWith(upcomingYm))
+                    ? upcomingYm
+                    : sunList[0].startDate.slice(0, 7);
+                  const monthLabel = formatMonthYearLabel(pollYm, lang);
+                  const countInMonth = sunList.filter((e) => e.startDate.startsWith(pollYm)).length;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgendaFilter('ALL');
+                        setAgendaView('list');
+                        setActiveTab('agenda');
+                      }}
+                      className="w-full text-left p-4 rounded-3xl bg-gradient-to-br from-terracotta-soft/80 via-linen-ivory to-ochre-soft/55 border border-terracotta/30 shadow-card flex items-center justify-between gap-3 active:scale-[0.98] transition-transform"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="text-[10px] uppercase tracking-wider font-bold text-terracotta-dark">
+                          Encuesta mensual · Domingos
+                        </span>
+                        <p className="font-serif text-[20px] leading-tight text-ink-obsidian">
+                          Encuesta de Domingos · {monthLabel}
+                        </p>
+                        <p className="text-[11px] text-ink-earth">
+                          {countInMonth} domingos abiertos para votar · mín. 7 personas
+                        </p>
+                      </div>
+                      <span className="px-3 py-1.5 rounded-full bg-terracotta text-linen-ivory text-[11px] font-semibold shrink-0">
+                        Votar
+                      </span>
+                    </button>
+                  );
+                })()}
+
                 {/* Zen water & stone pause card (visible natively on mobile) */}
                 <button
                   type="button"
@@ -345,6 +386,21 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({
                     }}
                   />
                 )}
+
+                {agendaView === 'list' &&
+                  (agendaFilter === 'ALL' ||
+                    agendaFilter === 'SUNDAY_INDOOR' ||
+                    agendaFilter === 'SUNDAY_GALLECS') && (
+                    <SundayMonthlyPollCard
+                      onCheckout={onCheckout}
+                      onSelectEvent={setSelectedEvent}
+                      filterKind={
+                        agendaFilter === 'SUNDAY_INDOOR' || agendaFilter === 'SUNDAY_GALLECS'
+                          ? agendaFilter
+                          : 'ALL'
+                      }
+                    />
+                  )}
 
                 {/* Event cards */}
                 <div className="space-y-3.5">
