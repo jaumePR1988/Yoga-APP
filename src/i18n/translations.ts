@@ -153,7 +153,7 @@ export const translations = {
       assignedOnly: 'Solo puedes reservar el día asignado (máx. 4 sesiones/mes por día).',
       lastWeekReminder: 'Recordatorio de pago · Última semana del mes',
       lastWeekBody:
-        'Por favor realiza el abono del mes siguiente para mantener tu plaza asegurada en Shaleta.',
+        'Ponte en contacto con Laura para hacer el pago de la mensualidad en efectivo y marca aquí cuando ya hayas pagado.',
       notifyAbsence: 'Avisar ausencia',
       absenceConfirmTitle: 'Avisar de baja en esta sesión',
       absenceConfirmBody:
@@ -316,7 +316,7 @@ export const translations = {
       assignedOnly: 'Només pots reservar el dia assignat (màx. 4 sessions/mes per dia).',
       lastWeekReminder: 'Recordatori de pagament · Última setmana del mes',
       lastWeekBody:
-        'Si us plau fes el pagament del mes següent per mantenir la teva plaça assegurada a Shaleta.',
+        'Posa’t en contacte amb la Laura per fer el pagament de la mensualitat en efectiu i marca aquí quan ja hagis pagat.',
       notifyAbsence: 'Avisar absència',
       absenceConfirmTitle: 'Avisar de baixa en aquesta sessió',
       absenceConfirmBody:

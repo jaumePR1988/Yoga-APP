@@ -118,7 +118,6 @@ export const StudentApp: React.FC<StudentAppProps> = ({
   // Upgrade to Shaleta sheet state (for Events-only students)
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
   const [upgradeChoice, setUpgradeChoice] = useState<'TUE' | 'THU' | 'BOTH'>('BOTH');
-  const [upgradeMethod, setUpgradeMethod] = useState<PaymentMethod>('CASH');
 
   // Password change sheet state
   const [pwdSheetOpen, setPwdSheetOpen] = useState(false);
@@ -532,46 +531,56 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                         </p>
                       </div>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(state.settings.bankIban).catch(() => {});
-                          toast(`IBAN copiado: ${state.settings.bankIban}`, 'success');
-                        }}
-                        className="flex-1 py-2 rounded-full bg-linen-ivory border border-ochre/35 text-ink-obsidian text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-95"
-                      >
-                        <Copy className="w-3 h-3 text-ochre-deep" />
-                        <span>Copiar IBAN</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const firstName = activeStudent.fullName.split(' ')[0].toUpperCase();
-                          const concept = `SHALETA-${activeStudent.monthlyPaymentMonth}-${firstName}`;
-                          navigator.clipboard?.writeText(concept).catch(() => {});
-                          toast(`Concepto copiado: ${concept}`, 'success');
-                        }}
-                        className="flex-1 py-2 rounded-full bg-linen-ivory border border-ochre/35 text-ink-obsidian text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-95"
-                      >
-                        <Copy className="w-3 h-3 text-ochre-deep" />
-                        <span>Copiar concepto</span>
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCheckout({
-                          title: `Cuota mensual Shaleta (${activeStudent.plan === 'PLAN_2_DAYS' ? '2 días' : '1 día'})`,
-                          targetType: 'SHALETA_MONTHLY',
-                          targetId: activeStudent.id,
-                          amountCents: activeStudent.monthlyPriceCents,
-                        })
-                      }
-                      className="w-full py-2.5 rounded-full bg-ochre text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
-                    >
-                      Pagar cuota siguiente ({formatEur(activeStudent.monthlyPriceCents)})
-                    </button>
+
+                    {activeStudent.monthlyPaymentStatus === 'PENDING_VERIFICATION' ? (
+                      <div className="p-3 rounded-xl bg-eucalyptus-soft/85 border border-eucalyptus/35 space-y-2">
+                        <p className="text-[11.5px] font-semibold text-eucalyptus-deep leading-snug">
+                          Has indicado que ya has pagado en efectivo · Pendiente de confirmar por Laura.
+                        </p>
+                        <a
+                          href={buildWhatsAppUrl(
+                            state.settings.whatsappContactE164,
+                            `Hola Laura! Ya he indicado en la app el pago en efectivo de mi mensualidad de Shaleta (${formatEur(activeStudent.monthlyPriceCents)}). ¡Gracias!`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2 rounded-full bg-linen-ivory border border-eucalyptus/35 text-eucalyptus-deep text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Escribir a Laura por WhatsApp</span>
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <a
+                          href={buildWhatsAppUrl(
+                            state.settings.whatsappContactE164,
+                            `Hola Laura! Me pongo en contacto para hacer el pago de la mensualidad de Shaleta (${formatEur(activeStudent.monthlyPriceCents)}) en efectivo. ¡Gracias!`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2 rounded-full bg-linen-ivory border border-ochre/35 text-ink-obsidian text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-eucalyptus-deep" />
+                          <span>Contactar con Laura (WhatsApp)</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onCheckout({
+                              title: `Cuota mensual Shaleta (${activeStudent.plan === 'PLAN_2_DAYS' ? '2 días' : '1 día'})`,
+                              targetType: 'SHALETA_MONTHLY',
+                              targetId: activeStudent.id,
+                              amountCents: activeStudent.monthlyPriceCents,
+                              defaultMethod: 'CASH',
+                            })
+                          }
+                          className="w-full py-2.5 rounded-full bg-ochre text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
+                        >
+                          Ya he pagado en efectivo ({formatEur(activeStudent.monthlyPriceCents)})
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2346,39 +2355,21 @@ export const StudentApp: React.FC<StudentAppProps> = ({
             ))}
           </div>
 
-          <div className="space-y-2">
-            <p className="text-[11.5px] font-semibold text-ink-stone">Método de pago</p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {([
-                ['CASH', 'Efectivo'],
-                ['BANK_TRANSFER', 'Transferencia'],
-              ] as const).map(([methodId, label]) => (
-                <button
-                  key={methodId}
-                  type="button"
-                  onClick={() => setUpgradeMethod(methodId)}
-                  className={`py-2.5 rounded-xl border text-[11px] font-semibold ${
-                    upgradeMethod === methodId
-                      ? 'bg-ink-obsidian text-linen-ivory border-ink-obsidian'
-                      : 'bg-linen-ivory border-sand text-ink-earth'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="p-3.5 rounded-2xl bg-ochre-soft/65 border border-ochre/30 space-y-1">
+            <p className="text-[12px] font-semibold text-ochre-deep">
+              Método de pago en Shaleta: Efectivo
+            </p>
+            <p className="text-[11px] text-ink-earth leading-snug">
+              Ponte en contacto con Laura para hacer el pago en efectivo y pulsa abajo para avisarle en su panel.
+            </p>
           </div>
-
-          <p className="text-[11px] text-ink-stone leading-snug bg-travertine border border-sand rounded-xl px-3 py-2">
-            Laura validará tu solicitud y el pago para activar tu plaza regular en el calendario.
-          </p>
 
           <button
             type="button"
             onClick={() => {
               const plan = upgradeChoice === 'BOTH' ? 'PLAN_2_DAYS' : 'PLAN_1_DAY';
               const fixedDay: Weekday = upgradeChoice === 'THU' ? 'THU' : 'TUE';
-              requestUpgradeToShaleta(plan, fixedDay, upgradeMethod);
+              requestUpgradeToShaleta(plan, fixedDay, 'CASH');
               setUpgradeSheetOpen(false);
             }}
             className="w-full py-3.5 rounded-full bg-terracotta text-linen-ivory text-[13.5px] font-semibold shadow-warm active:scale-[0.98]"

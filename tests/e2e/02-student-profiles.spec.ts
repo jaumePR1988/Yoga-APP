@@ -44,10 +44,11 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
     await expect(page.locator('body')).not.toContainText(/alterna/i);
 
     await page.getByRole('button', { name: /1 día\/sem \(Martes\)/i }).click();
-    await expect(page.getByRole('button', { name: /^Bizum$/i })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Efectivo$/i })).toBeVisible();
-    await page.getByRole('button', { name: /^Transferencia$/i }).click();
-    await page.getByRole('button', { name: /Enviar solicitud de alta/i }).click();
+    const upgradeDialog = page.getByRole('dialog');
+    await expect(upgradeDialog.getByRole('button', { name: /^Bizum$/i })).toHaveCount(0);
+    await expect(upgradeDialog.getByRole('button', { name: /^Transferencia$/i })).toHaveCount(0);
+    await expect(upgradeDialog.getByText(/Efectivo/i).first()).toBeVisible();
+    await upgradeDialog.getByRole('button', { name: /Enviar solicitud de alta/i }).click();
 
     // Verifica estado pendiente
     await expect(page.getByText(/Solicitud pendiente de validación por Laura/i)).toBeVisible({
@@ -74,27 +75,35 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
     await expect(page.getByRole('heading', { name: /Mis inscripciones/i })).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    // Recordatorio de pago de última semana -> Copiar IBAN y Copiar concepto (sin Bizum en Shaleta)
+    // Recordatorio de pago de última semana -> SOLO efectivo + contacto con Laura (sin Bizum ni IBAN)
     await expect(page.getByRole('button', { name: /Copiar Bizum/i })).toHaveCount(0);
-    const copyIbanBtn = page.getByRole('button', { name: /Copiar IBAN/i });
-    if (await copyIbanBtn.isVisible()) {
-      await copyIbanBtn.click();
-      const copyConceptBtn = page.getByRole('button', { name: /Copiar concepto/i });
-      await expect(copyConceptBtn).toBeVisible();
-      await copyConceptBtn.click();
-    }
+    await expect(page.getByRole('button', { name: /Copiar IBAN/i })).toHaveCount(0);
+    await expect(
+      page.getByText(/Ponte en contacto con Laura para hacer el pago de la mensualidad en efectivo/i)
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /Contactar con Laura \(WhatsApp\)/i })
+    ).toBeVisible();
 
-    // Checkout de cuota Shaleta -> solo Efectivo y Transferencia (sin Bizum)
-    const payFeeBtn = page.getByRole('button', { name: /Pagar cuota siguiente/i });
-    if (await payFeeBtn.isVisible()) {
-      await payFeeBtn.click();
+    // Checkout de cuota Shaleta -> SOLO Efectivo (sin Bizum ni Transferencia) -> "Ya he pagado"
+    const markCashPaidBtn = page.getByRole('button', { name: /Ya he pagado en efectivo/i });
+    if (await markCashPaidBtn.isVisible()) {
+      await markCashPaidBtn.click();
       const checkoutDialog = page.getByRole('dialog');
       await expect(checkoutDialog.getByRole('button', { name: /^Efectivo$/i })).toBeVisible({
         timeout: 10_000,
       });
-      await expect(checkoutDialog.getByRole('button', { name: /^Transferencia$/i })).toBeVisible();
       await expect(checkoutDialog.getByRole('button', { name: /^Bizum$/i })).toHaveCount(0);
-      await checkoutDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+      await expect(checkoutDialog.getByRole('button', { name: /^Transferencia$/i })).toHaveCount(0);
+      await checkoutDialog.getByRole('button', { name: /Ya he pagado \(enviar a Laura\)/i }).click();
+      await expect(
+        checkoutDialog.getByRole('heading', { name: /Reserva en verificación/i })
+      ).toBeVisible({ timeout: 10_000 });
+      await expect(checkoutDialog).not.toContainText(/Bizum|Transferencia/i);
+      await checkoutDialog.getByRole('button', { name: 'Cerrar', exact: true }).last().click();
+      await expect(page.getByText(/Pendiente de confirmar por Laura/i)).toBeVisible({
+        timeout: 10_000,
+      });
     }
 
     // Campana de Avisos -> filtros Todos / Clases / Pagos / Eventos

@@ -233,12 +233,17 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
           </p>
         ) : (
           pendingPayments.map((sub) => {
-            const isShaletaEnrollment = sub.targetType === 'SHALETA_MONTHLY';
+            const matchedStudent = sub.userId
+              ? state.students.find((st) => st.id === sub.userId)
+              : undefined;
+            const isShaletaMonthly = sub.targetType === 'SHALETA_MONTHLY';
+            const isShaletaUpgrade =
+              isShaletaMonthly && matchedStudent?.plan === 'NONE';
             return (
               <div
                 key={sub.referenceCode}
                 className={`p-3.5 rounded-2xl shadow-card space-y-2.5 border ${
-                  isShaletaEnrollment
+                  isShaletaMonthly
                     ? 'bg-eucalyptus-soft/45 border-eucalyptus/45'
                     : 'bg-linen-ivory border-ochre/35'
                 }`}
@@ -249,11 +254,15 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                   >
                     {PAYMENT_METHOD_LABEL[sub.method]}
                   </span>
-                  {isShaletaEnrollment && (
+                  {isShaletaUpgrade ? (
                     <span className="px-2 py-0.5 rounded-full bg-eucalyptus text-linen-ivory text-[10px] font-bold">
                       Alta / Paso a Alumna Shaleta
                     </span>
-                  )}
+                  ) : isShaletaMonthly ? (
+                    <span className="px-2 py-0.5 rounded-full bg-ochre text-linen-ivory text-[10px] font-bold">
+                      Cuota mensual Shaleta · Efectivo
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -399,7 +408,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                     <a
                       href={buildWhatsAppUrl(
                         st.phoneE164,
-                        `Hola ${st.fullName.split(' ')[0]}! Recordatorio cariñoso de la última semana del mes: la cuota de Shaleta (${formatEur(st.monthlyPriceCents)}) para el mes siguiente ya está disponible en efectivo o por transferencia. ¡Gracias!`
+                        `Hola ${st.fullName.split(' ')[0]}! Recordatorio de la última semana del mes: ponte en contacto con Laura para hacer el pago de la mensualidad de Shaleta (${formatEur(st.monthlyPriceCents)}) en efectivo y marca en la app que ya has pagado. ¡Gracias!`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"

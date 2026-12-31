@@ -641,7 +641,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           accountingMonth: ym,
           amountCents,
           track: 'MANUAL_ASSISTED',
-          method: 'BANK_TRANSFER',
+          method: 'CASH',
           status: 'PENDING_VERIFICATION',
           whatsappReceiptSent: false,
           createdAt: nowIso,
@@ -988,7 +988,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const requestUpgradeToShaleta = useCallback(
     (plan: 'PLAN_1_DAY' | 'PLAN_2_DAYS', fixedDay: Weekday, method: PaymentMethod): PaymentSubmission => {
-      const safeMethod: PaymentMethod = method === 'BIZUM_P2P' ? 'BANK_TRANSFER' : method;
+      const safeMethod: PaymentMethod = 'CASH';
       const requestedDays: Weekday[] = plan === 'PLAN_2_DAYS' ? ['TUE', 'THU'] : [fixedDay];
       const amountCents =
         plan === 'PLAN_2_DAYS'
@@ -1119,6 +1119,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const ym = nowIso.slice(0, 7);
       const effectiveUserId = args.userId ?? (role === 'VISITOR' ? undefined : activeStudent.id);
 
+      const isShaletaTarget =
+        args.targetType === 'SHALETA_MONTHLY' ||
+        args.targetType === 'SHALETA_DROP_IN' ||
+        args.targetType === 'SHALETA_FIFTH_WEEK';
+      const effectiveMethod: PaymentMethod =
+        isShaletaTarget && role !== 'ADMIN' ? 'CASH' : args.method;
+
       const submission: PaymentSubmission = {
         id: refCode,
         referenceCode: refCode,
@@ -1131,7 +1138,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         accountingMonth: ym,
         amountCents: args.amountCents,
         track: 'MANUAL_ASSISTED',
-        method: args.method,
+        method: effectiveMethod,
         status: 'PENDING_VERIFICATION',
         whatsappReceiptSent: Boolean(args.whatsappSent),
         gatewayTxId: args.gatewayTxId,
@@ -1300,12 +1307,30 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
         }
 
+        const nextNotifs: AppNotification[] = isShaletaTarget
+          ? [
+              {
+                id: `not-shaleta-cash-${Date.now()}`,
+                recipientScope: 'ADMIN',
+                title: 'Pago en efectivo reportado · Shaleta',
+                body: `${submission.studentName} ha marcado que ya ha pagado en efectivo (${(submission.amountCents / 100).toFixed(0)} € · ${submission.targetLabel}). Confírmalo en Hoy.`,
+                kind: 'PAYMENT_REMINDER',
+                senderRole: 'STUDENT',
+                senderName: submission.studentName,
+                read: false,
+                createdAt: nowIso,
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+
         return {
           ...prev,
           sessions: nextSessions,
           events: nextEvents,
           students: nextStudents,
           paymentSubmissions: [submission, ...prev.paymentSubmissions],
+          notifications: nextNotifs,
           financeEntries: nextFinance,
         };
       });
@@ -2196,7 +2221,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           id: `notif-batch-${Date.now()}`,
           recipientScope: 'ALL_STUDENTS',
           title: 'Recordatorio de cuota mensual · Shaleta',
-          body: `Última semana del mes: recuerda abonar tu cuota del próximo mes en efectivo o por transferencia bancaria indicando tu nombre.`,
+          body: 'Última semana del mes: ponte en contacto con Laura para hacer el pago de la mensualidad en efectivo y marca en la app que ya has pagado.',
           kind: 'PAYMENT_REMINDER',
           senderRole: 'ADMIN',
           senderName: prev.settings.founderName,
@@ -2257,7 +2282,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recipientScope: 'STUDENT' as const,
         recipientId: st.id,
         title: 'Lunes de última semana · Cuota Shaleta',
-        body: `Hola ${st.fullName.split(' ')[0]}, recuerda abonar tu cuota del próximo mes en efectivo o por transferencia bancaria.`,
+        body: `Hola ${st.fullName.split(' ')[0]}, ponte en contacto con Laura para hacer el pago de la mensualidad en efectivo y marca en la app que ya has pagado.`,
         kind: 'PAYMENT_REMINDER' as const,
         senderRole: 'ADMIN' as const,
         senderName: prev.settings.founderName,

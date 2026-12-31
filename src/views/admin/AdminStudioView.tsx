@@ -246,7 +246,9 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
           />
         </label>
         <label className="block">
-          <span className="text-[11px] text-ink-stone">IBAN transferencia</span>
+          <span className="text-[11px] text-ink-stone">
+            IBAN transferencia (Retiros, Domingos y Arte y Asana)
+          </span>
           <input
             type="text"
             value={iban}

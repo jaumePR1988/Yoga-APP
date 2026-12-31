@@ -85,13 +85,7 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
     setPayerName(defaultName);
     setPayerPhone(defaultPhone);
     setPayerEmail(defaultEmail);
-    setMethod(
-      shaletaOnly
-        ? payload.defaultMethod && payload.defaultMethod !== 'BIZUM_P2P'
-          ? payload.defaultMethod
-          : 'CASH'
-        : payload.defaultMethod ?? 'BIZUM_P2P'
-    );
+    setMethod(shaletaOnly ? 'CASH' : payload.defaultMethod ?? 'BIZUM_P2P');
     setNoCancelChecked(false);
     setCopiedKey(null);
     setResult(null);
@@ -117,7 +111,7 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
 
   const shaletaOnly = isShaletaTarget(payload.targetType);
   const visibleMethods = shaletaOnly
-    ? METHOD_OPTIONS.filter((m) => m.id !== 'BIZUM_P2P')
+    ? METHOD_OPTIONS.filter((m) => m.id === 'CASH')
     : METHOD_OPTIONS;
   const missingPayerInfo = !payerName.trim() || !payerPhone.trim();
   const gateBlocked = Boolean(payload.requireNoCancelConsent && !noCancelChecked) || missingPayerInfo;
@@ -218,8 +212,8 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
             <p className="text-[13px] text-ink-earth mt-1.5 leading-relaxed">
               {shaletaOnly
                 ? lang === 'ca'
-                  ? 'Hem desat el teu concepte únic. Quan Laura confirmi el teu pagament en efectiu o transferència, veuràs la plaça confirmada.'
-                  : 'Hemos guardado tu concepto único. En cuanto Laura confirme tu pago en efectivo o transferencia, verás tu plaza confirmada.'
+                  ? 'Hem avisat la Laura del teu pagament en efectiu. Quan el confirmi al seu panell, veuràs la quota al dia.'
+                  : 'Hemos avisado a Laura de tu pago en efectivo. En cuanto lo confirme en su panel, verás tu cuota al día.'
                 : t.checkout.successPendingBody}
             </p>
           </div>
@@ -340,7 +334,13 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
               {lang === 'ca' ? 'Mètode de pagament' : 'Método de pago'}
             </p>
             <div
-              className={`grid gap-2 ${visibleMethods.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}
+              className={`grid gap-2 ${
+                visibleMethods.length === 1
+                  ? 'grid-cols-1'
+                  : visibleMethods.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-3'
+              }`}
             >
               {visibleMethods.map(({ id, icon: Icon }) => {
                 const active = method === id;
@@ -378,7 +378,11 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
               <div className="flex items-start gap-2.5 rounded-xl bg-ochre-soft/65 border border-ochre/25 px-3 py-2.5">
                 <Banknote className="w-4 h-4 text-ochre-deep shrink-0 mt-0.5" strokeWidth={1.6} />
                 <p className="text-[12px] text-ink-obsidian leading-snug">
-                  {t.checkout.cashHint}
+                  {shaletaOnly
+                    ? lang === 'ca'
+                      ? 'Posa’t en contacte amb la Laura per fer el pagament en efectiu i prem a sota per avisar que ja has pagat. Li arribarà al seu panell per confirmar-ho.'
+                      : 'Ponte en contacto con Laura para hacer el pago en efectivo y pulsa abajo para avisar que ya has pagado. Le llegará a su panel para confirmarlo.'
+                    : t.checkout.cashHint}
                 </p>
               </div>
             )}
@@ -417,7 +421,13 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
               className="w-full py-3.5 rounded-full bg-eucalyptus text-linen-ivory text-[13px] font-semibold flex items-center justify-center gap-2 shadow-warm disabled:opacity-45 active:scale-[0.98]"
             >
               <MessageCircle className="w-4 h-4" strokeWidth={1.7} />
-              <span>{t.checkout.sendWhatsAppReceipt}</span>
+              <span>
+                {shaletaOnly
+                  ? lang === 'ca'
+                    ? 'Ja he pagat · Avisar per WhatsApp'
+                    : 'Ya he pagado · Avisar por WhatsApp'
+                  : t.checkout.sendWhatsAppReceipt}
+              </span>
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
             <button
@@ -426,7 +436,11 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
               onClick={() => handleSubmit(false)}
               className="w-full py-2.5 rounded-full border border-sand bg-linen-ivory text-ink-earth text-[12px] font-medium disabled:opacity-45 active:scale-[0.98]"
             >
-              {t.checkout.markSentNoWa}
+              {shaletaOnly
+                ? lang === 'ca'
+                  ? 'Ja he pagat (enviar a Laura)'
+                  : 'Ya he pagado (enviar a Laura)'
+                : t.checkout.markSentNoWa}
             </button>
           </div>
         </div>
