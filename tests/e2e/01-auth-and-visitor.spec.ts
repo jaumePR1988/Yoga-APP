@@ -15,7 +15,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     await page.goto('/');
     await skipPreloader(page);
 
-    await expect(page.getByRole('button', { name: /Entrar como Invitado/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Entrar como visitante/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Iniciar sesión$/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Crear cuenta$/i })).toBeVisible();
 
@@ -31,25 +31,25 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     // 1. Alumna Shaleta -> directo sin modal de PIN
     await page.goto('/');
     await skipPreloader(page);
-    await enterDirectDemo(page, /Alumna Shaleta/i);
+    await enterDirectDemo(page, /Miembro Shaleta/i);
     await expect(page.getByText(/Hola,\s*Anna/i)).toBeVisible({ timeout: 10_000 });
     await assertNoHorizontalOverflow(page);
 
     // 2. Alumna Eventos -> directo sin modal de PIN
     await page.goto('/');
     await skipPreloader(page);
-    await enterDirectDemo(page, /Alumna Eventos/i);
+    await enterDirectDemo(page, /Miembro Eventos/i);
     await expect(page.getByText(/Hola,\s*Eva/i)).toBeVisible({ timeout: 10_000 });
 
     // 3. Profesora Coach -> badge PIN, rechaza 0000, abre con 2027
     await page.goto('/');
     await skipPreloader(page);
     await openDemoAccordion(page);
-    await expect(page.getByRole('button', { name: /Profesora Coach/i })).toContainText('PIN');
+    await expect(page.getByRole('button', { name: /Equipo Coach/i })).toContainText('PIN');
     await expect(page.getByRole('button', { name: /Cofundadora Arte y Asana/i })).toContainText('PIN');
     await expect(page.getByRole('button', { name: /Laura · Directora/i })).toContainText('PIN');
 
-    await enterProtectedDemo(page, /Profesora Coach/i, '2027');
+    await enterProtectedDemo(page, /Equipo Coach/i, '2027');
     await expect(page.getByText(/Hola,\s*Ina|Espacio Coach|Asistencia/i).first()).toBeVisible({
       timeout: 15_000,
     });
@@ -161,7 +161,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     await expect(page.getByRole('button', { name: /1 día · Martes/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /1 día · Jueves/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /2 días · Mar\/Jue/i })).toBeVisible();
-    await expect(page.locator('form')).not.toContainText(/alterna/i);
+    await expect(page.locator('form')).not.toContainText(/alterna|flexible/i);
 
     await page.getByRole('button', { name: /1 día · Jueves/i }).click();
     await page.getByRole('button', { name: /Crear cuenta y solicitar plaza/i }).click();
@@ -170,7 +170,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     await expect(page.getByText(/Solicitud pendiente de validación por Laura/i)).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.locator('body')).not.toContainText(/alterna/i);
+    await expect(page.locator('body')).not.toContainText(/alterna|flexible/i);
 
     await assertNoHorizontalOverflow(page);
     guards.assertClean();
@@ -183,7 +183,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     await skipPreloader(page);
 
     // Entrar como Invitado
-    await page.getByRole('button', { name: /Entrar como Invitado/i }).click();
+    await page.getByRole('button', { name: /Entrar como visitante/i }).click();
     await expect(page.getByText(/Tu pausa cálida de yoga y calma/i)).toBeVisible({
       timeout: 10_000,
     });
@@ -233,7 +233,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     // Abre Domingo Restaurativo en Sala -> barra de encuesta -> Checkout
     await page.getByRole('button', { name: /Domingo Restaurativo en Sala/i }).first().click();
     const evtDialog = page.getByRole('dialog');
-    await expect(evtDialog.getByText(/pagadas · .* en encuesta \/ mín\. 7/i)).toBeVisible({
+    await expect(evtDialog.getByText(/plazas pagadas · .* en encuesta \/ mín\. 7/i)).toBeVisible({
       timeout: 10_000,
     });
 
@@ -290,7 +290,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     });
     await expect(page.getByRole('button', { name: /Martes fijo/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Jueves fijo/i })).toBeVisible();
-    await expect(page.locator('form')).not.toContainText(/alterna/i);
+    await expect(page.locator('form')).not.toContainText(/alterna|flexible/i);
     await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
 
     // Expande un acordeón FAQ
@@ -317,7 +317,7 @@ test.describe('Acceso, Auth y Flujo Invitada', () => {
     await expect(dialog.getByRole('heading', { name: /Domingo Restaurativo en Sala/i })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(dialog.getByText(/pagadas · .* en encuesta \/ mín\. 7/i)).toBeVisible();
+    await expect(dialog.getByText(/plazas pagadas · .* en encuesta \/ mín\. 7/i)).toBeVisible();
 
     await assertNoHorizontalOverflow(page);
     guards.assertClean();

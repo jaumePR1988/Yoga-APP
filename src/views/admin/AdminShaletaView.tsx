@@ -42,7 +42,7 @@ const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
 };
 
 const ROLE_BADGE_LABEL: Record<StudentRecord['role'], string> = {
-  STUDENT: 'Alumna',
+  STUDENT: 'Miembro',
   COACH: 'Coach puntual',
   COFOUNDER: 'Cofundadora',
   ADMIN: 'Directora',
@@ -252,7 +252,7 @@ export const AdminShaletaView: React.FC = () => {
     const price = priceForPlan(nPlan);
     addStudent({
       fullName: nName.trim(),
-      email: nEmail.trim() || 'alumna@shaleta.es',
+      email: nEmail.trim() || 'miembro@shaleta.es',
       phoneE164: nPhone.trim(),
       role: 'STUDENT',
       plan: nPlan,
@@ -285,7 +285,7 @@ export const AdminShaletaView: React.FC = () => {
     if (st.plan === 'PLAN_1_DAY' && st.isAlternate) {
       return (
         <span className="px-2 py-0.5 rounded-full bg-ochre-soft border border-ochre/40 text-ochre-deep text-[10px] font-bold">
-          Alterna (M/J)
+          Flexible (M/J)
         </span>
       );
     }
@@ -316,7 +316,7 @@ export const AdminShaletaView: React.FC = () => {
       <div className="grid grid-cols-3 p-1 rounded-2xl bg-travertine border border-sand">
         {([
           ['sessions', 'Sesiones'],
-          ['students', 'Alumnas'],
+          ['students', 'Alumnado'],
           ['stats', 'Stats & Norma'],
         ] as const).map(([id, label]) => (
           <button
@@ -419,7 +419,7 @@ export const AdminShaletaView: React.FC = () => {
               {injuries > 0 && (
                 <p className="text-[11px] text-ochre-deep inline-flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>{injuries} alumnas con lesión</span>
+                  <span>{injuries} {injuries === 1 ? 'persona' : 'personas'} con lesión</span>
                 </p>
               )}
             </button>
@@ -476,7 +476,7 @@ export const AdminShaletaView: React.FC = () => {
               className="px-3 py-1.5 rounded-full bg-terracotta text-linen-ivory text-[11px] font-semibold inline-flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Nueva alumna</span>
+              <span>Añadir persona</span>
             </button>
           </div>
           <div className="relative">
@@ -485,7 +485,7 @@ export const AdminShaletaView: React.FC = () => {
               type="search"
               value={stuQuery}
               onChange={(e) => setStuQuery(e.target.value)}
-              placeholder="Buscar alumna por nombre, teléfono o lesión…"
+              placeholder="Buscar persona por nombre, teléfono o lesión…"
               className="w-full rounded-full bg-linen-ivory border border-sand pl-8 pr-3 py-2 text-[12px] focus:outline-none focus:border-terracotta"
             />
           </div>
@@ -554,7 +554,7 @@ export const AdminShaletaView: React.FC = () => {
                         }`}
                       >
                         {formatEur(st.monthlyPriceCents)} ·{' '}
-                        {st.monthlyPaymentStatus === 'PAID' ? 'Pagada' : 'Pendiente'}
+                        {st.monthlyPaymentStatus === 'PAID' ? 'Pagado' : 'Pendiente'}
                       </span>
                     )}
                     {st.plan === 'NONE' && st.requestedPlan && (
@@ -624,7 +624,7 @@ export const AdminShaletaView: React.FC = () => {
               </div>
               <div className="p-3 rounded-xl bg-ochre-soft/75 border border-ochre/35">
                 <p className="text-[10px] text-ochre-deep uppercase font-semibold">
-                  Alternas (M/J)
+                  Flexibles (M/J)
                 </p>
                 <p className="font-serif text-[24px] leading-none tabular-nums text-ink-obsidian mt-1">
                   {capacityBreakdown.alternate}
@@ -770,7 +770,7 @@ export const AdminShaletaView: React.FC = () => {
             </label>
           </div>
           <label className="block">
-            <span className="text-[11px] font-semibold text-ink-stone">Coach asignada</span>
+            <span className="text-[11px] font-semibold text-ink-stone">Coach de la sesión</span>
             <select
               value={exCoachId}
               onChange={(e) => setExCoachId(e.target.value)}
@@ -807,7 +807,7 @@ export const AdminShaletaView: React.FC = () => {
               className="w-full py-2 rounded-full bg-eucalyptus text-linen-ivory text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95"
             >
               <CheckCheck className="w-3.5 h-3.5" />
-              <span>Marcar todas presentes</span>
+              <span>Marcar asistencia grupal</span>
             </button>
 
             {/* Logistics: Coach puntual + Extra material */}
@@ -888,7 +888,7 @@ export const AdminShaletaView: React.FC = () => {
                   onChange={(e) => setNotifyLogistics(e.target.checked)}
                   className="accent-[#B86B52] w-4 h-4"
                 />
-                <span>Avisar a las alumnas apuntadas</span>
+                <span>Avisar a quienes asisten</span>
               </label>
 
               <button
@@ -1049,7 +1049,7 @@ export const AdminShaletaView: React.FC = () => {
                 type="text"
                 value={editSessNotes}
                 onChange={(e) => setEditSessNotes(e.target.value)}
-                placeholder="Motivo o nota para las alumnas…"
+                placeholder="Motivo o nota para el alumnado…"
                 className="w-full rounded-xl bg-linen-canvas border border-sand px-3 py-2 text-[12px]"
               />
               <label className="flex items-center gap-2 text-[11px] text-ink-earth">
@@ -1059,7 +1059,7 @@ export const AdminShaletaView: React.FC = () => {
                   onChange={(e) => setNotifyAllOnEdit(e.target.checked)}
                   className="accent-[#B86B52] w-4 h-4"
                 />
-                <span>Enviar aviso automático a todas las alumnas en la app</span>
+                <span>Enviar aviso automático al alumnado en la app</span>
               </label>
               <div className="flex gap-2">
                 <button
@@ -1094,8 +1094,8 @@ export const AdminShaletaView: React.FC = () => {
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(
                   liveSession.status === 'CANCELLED_STUDIO'
-                    ? `Hola chicas! Aviso de Shaleta: la clase del ${liveSession.dateKey} (${liveSession.startTime}–${liveSession.endTime}) queda anulada. ${editSessNotes.trim() || 'Disculpad las molestias!'}`
-                    : `Hola chicas! Aviso de Shaleta: la clase del ${liveSession.dateKey} pasa al ${editSessDate} (${editSessStart}–${editSessEnd}). ${editSessNotes.trim()}`
+                    ? `¡Hola! Aviso de Shaleta: la clase del ${liveSession.dateKey} (${liveSession.startTime}–${liveSession.endTime}) queda anulada. ${editSessNotes.trim() || 'Disculpad las molestias!'}`
+                    : `¡Hola! Aviso de Shaleta: la clase del ${liveSession.dateKey} pasa al ${editSessDate} (${editSessStart}–${editSessEnd}). ${editSessNotes.trim()}`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -1131,7 +1131,7 @@ export const AdminShaletaView: React.FC = () => {
                       : 'bg-ochre-soft text-ochre-deep'
                   }`}
                 >
-                  {liveStudent.monthlyPaymentStatus === 'PAID' ? 'Pagada ✓' : 'Pendiente'}
+                  {liveStudent.monthlyPaymentStatus === 'PAID' ? 'Pagado ✓' : 'Pendiente'}
                 </span>
               </div>
 
@@ -1158,7 +1158,7 @@ export const AdminShaletaView: React.FC = () => {
                   onClick={() => markStudentPaidAdmin(liveStudent.id, stuPayMethod)}
                   className="flex-1 py-2.5 rounded-full bg-eucalyptus text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
                 >
-                  Marcar pagada ({PAYMENT_METHOD_LABEL[stuPayMethod]})
+                  Registrar pago ({PAYMENT_METHOD_LABEL[stuPayMethod]})
                 </button>
                 <a
                   href={buildWhatsAppUrl(
@@ -1249,7 +1249,7 @@ export const AdminShaletaView: React.FC = () => {
                     </p>
                     <p className="text-[10px] text-ochre-deep font-medium inline-flex items-center gap-1">
                       <EyeOff className="w-3 h-3" />
-                      <span>Invisible para las alumnas</span>
+                      <span>Invisible para el alumnado</span>
                     </p>
                   </div>
                   <button
@@ -1285,7 +1285,7 @@ export const AdminShaletaView: React.FC = () => {
                 }
                 className="mt-1 w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12px]"
               >
-                <option value="STUDENT">Alumna</option>
+                <option value="STUDENT">Miembro</option>
                 <option value="COACH">Coach puntual</option>
                 <option value="COFOUNDER">Cofundadora Arte y Asana</option>
                 <option value="ADMIN">Directora</option>
@@ -1336,7 +1336,7 @@ export const AdminShaletaView: React.FC = () => {
       <BottomSheet
         open={newStuOpen}
         onClose={() => setNewStuOpen(false)}
-        title="Nueva alumna Shaleta"
+        title="Alta en Shaleta"
       >
         <form onSubmit={handleCreateStudent} className="space-y-3">
           <input
@@ -1406,7 +1406,7 @@ export const AdminShaletaView: React.FC = () => {
             type="submit"
             className="w-full py-3 rounded-full bg-terracotta text-linen-ivory text-[13px] font-semibold"
           >
-            Guardar alumna ({nPlan === 'NONE' ? 'Solo Eventos' : formatEur(priceForPlan(nPlan))})
+            Guardar persona ({nPlan === 'NONE' ? 'Solo Eventos' : formatEur(priceForPlan(nPlan))})
           </button>
         </form>
       </BottomSheet>

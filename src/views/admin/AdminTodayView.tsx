@@ -166,7 +166,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
               </p>
             </div>
             <div className="p-2 rounded-xl bg-linen-ivory/10">
-              <p className="text-linen-ivory/75">Shaleta activas</p>
+              <p className="text-linen-ivory/75">Alumnado Shaleta</p>
               <p className="font-bold text-[12px] tabular-nums">
                 {metrics.activeShaletaStudentsCount}
               </p>
@@ -256,7 +256,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                   </span>
                   {isShaletaUpgrade ? (
                     <span className="px-2 py-0.5 rounded-full bg-eucalyptus text-linen-ivory text-[10px] font-bold">
-                      Alta / Paso a Alumna Shaleta
+                      Alta / Paso a Miembro Shaleta
                     </span>
                   ) : isShaletaMonthly ? (
                     <span className="px-2 py-0.5 rounded-full bg-ochre text-linen-ivory text-[10px] font-bold">
@@ -320,7 +320,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                 <div>
                   <p className="text-[12px] font-semibold text-ink-obsidian">{evt.title}</p>
                   <p className="text-[11px] text-ink-earth tabular-nums">
-                    {evt.confirmedCount}/{evt.minParticipants} mín. confirmadas ·{' '}
+                    {evt.confirmedCount}/{evt.minParticipants} plazas confirmadas ·{' '}
                     {formatHumanDate(evt.startDate)}
                   </p>
                 </div>
@@ -446,7 +446,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                       onClick={() => markStudentPaidAdmin(st.id, chosenMethod)}
                       className="px-3 py-1.5 rounded-full bg-eucalyptus text-linen-ivory text-[11px] font-semibold active:scale-95 shrink-0"
                     >
-                      Pagada ✓
+                      Pagado ✓
                     </button>
                   </div>
                 </div>
@@ -567,7 +567,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
         open={Boolean(quorumCancelId)}
         onClose={() => setQuorumCancelId(null)}
         title="Resolución cancelación domingo"
-        subtitle="Elige cómo compensar a las personas pagadas"
+        subtitle="Elige cómo compensar a quienes ya habían pagado"
       >
         <div className="space-y-3">
           <button

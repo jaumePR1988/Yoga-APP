@@ -66,7 +66,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
     );
     if (matched) return matched.fullName;
     if (activeCoachId === 'coach-ina') return 'Ina Morales';
-    return 'Profesora invitada';
+    return 'Equipo Coach';
   }, [state.students, activeCoachId]);
 
   const playSoftTone = () => {
@@ -203,7 +203,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
     <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
       <header className="shrink-0 ios-glass border-b border-sand/60 px-4 pt-3 pb-2.5 flex items-center justify-between gap-2 safe-top z-20">
         <div>
-          <p className="text-[10px] uppercase tracking-[0.16em] text-ink-stone">Profesora invitada</p>
+          <p className="text-[10px] uppercase tracking-[0.16em] text-ink-stone">Equipo Coach</p>
           <p className="font-serif text-[21px] leading-tight text-ink-obsidian">{coachDisplayName}</p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -352,7 +352,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                 <div className="space-y-2.5">
                   {filteredRoster.length === 0 ? (
                     <div className="p-6 rounded-2xl bg-linen-ivory border border-sand text-center text-[12px] text-ink-stone">
-                      Ninguna alumna coincide con este filtro.
+                      Nadie coincide con este filtro.
                     </div>
                   ) : (
                     filteredRoster.map((w) => (
@@ -521,7 +521,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
                   className="flex-1 py-2 rounded-full bg-eucalyptus text-linen-ivory text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Marcar todas presentes</span>
+                  <span>Marcar asistencia grupal</span>
                 </button>
                 <button
                   type="button"
@@ -755,7 +755,7 @@ export const CoachApp: React.FC<CoachAppProps> = ({ onOpenAccess }) => {
         open={Boolean(selectedWellness)}
         onClose={() => setWellnessId(null)}
         title={selectedWellness?.name}
-        subtitle="Ficha de bienestar (solo profesora)"
+        subtitle="Ficha de bienestar (solo coach)"
       >
         {selectedWellness && (
           <div className="space-y-3 text-[13px]">

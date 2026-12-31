@@ -40,7 +40,7 @@ test.describe('Profesora Coach & Cofundadora Arte y Asana', () => {
 
     await page.goto('/');
     await skipPreloader(page);
-    await enterProtectedDemo(page, /Profesora Coach/i, '2027');
+    await enterProtectedDemo(page, /Equipo Coach/i, '2027');
 
     // Header confirms Ina Morales coach view
     await expect(page.getByText('Ina Morales')).toBeVisible({ timeout: 10_000 });
@@ -50,11 +50,11 @@ test.describe('Profesora Coach & Cofundadora Arte y Asana', () => {
     await assertCoachPrivacyFirewall(page, 'Agenda');
 
     // Tab 2: Alumnas privacy firewall + wellness filters
-    await page.getByRole('button', { name: /^Alumnas$/i }).click();
-    await expect(page.getByRole('heading', { name: /^Alumnas$/i })).toBeVisible({
+    await page.getByRole('button', { name: /^Alumnado$/i }).click();
+    await expect(page.getByRole('heading', { name: /^Alumnado$/i })).toBeVisible({
       timeout: 10_000,
     });
-    await assertCoachPrivacyFirewall(page, 'Alumnas');
+    await assertCoachPrivacyFirewall(page, 'Alumnado');
 
     for (const filterRegex of [/^Todas$/i, /Con lesiones|Lesiones/i, /^Intolerancias$/i, /^Todas$/i]) {
       const filterBtn = page.getByRole('button', { name: filterRegex });
@@ -116,7 +116,7 @@ test.describe('Profesora Coach & Cofundadora Arte y Asana', () => {
     await sessionDialog.getByRole('button', { name: /Tono suave/i }).click();
     await expect(page.getByText(/Tono suave/i).last()).toBeVisible({ timeout: 10_000 });
 
-    await sessionDialog.getByRole('button', { name: /Marcar todas presentes/i }).click();
+    await sessionDialog.getByRole('button', { name: /Marcar asistencia grupal/i }).click();
 
     // Fill sequence note, save it, then finish session
     const noteTextarea = sessionDialog.locator('textarea');

@@ -219,8 +219,8 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
         }
         toast(
           lang === 'ca'
-            ? `Benvinguda, ${res.user.displayName || 'Shaleta'}`
-            : `Bienvenida, ${res.user.displayName || 'Shaleta'}`,
+            ? `Et donem la benvinguda, ${res.user.displayName || 'Shaleta'}`
+            : `Te damos la bienvenida, ${res.user.displayName || 'Shaleta'}`,
           'success'
         );
         await enterRoleWithAudio(targetRole);
@@ -261,7 +261,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
   }[] = [
     {
       id: 'demo-anna',
-      title: lang === 'ca' ? 'Alumna Shaleta' : 'Alumna Shaleta',
+      title: lang === 'ca' ? 'Membre Shaleta' : 'Miembro Shaleta',
       badge: 'Anna Soler',
       icon: Flower2,
       accent: 'bg-terracotta-soft text-terracotta-dark border-terracotta/25',
@@ -272,7 +272,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     },
     {
       id: 'demo-eva',
-      title: lang === 'ca' ? 'Alumna Esdeveniments' : 'Alumna Eventos',
+      title: lang === 'ca' ? 'Membre Esdeveniments' : 'Miembro Eventos',
       badge: 'Eva',
       icon: Compass,
       accent: 'bg-travertine text-ink-earth border-sand',
@@ -283,13 +283,13 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
     },
     {
       id: 'demo-ina',
-      title: lang === 'ca' ? 'Professora Coach' : 'Profesora Coach',
+      title: lang === 'ca' ? 'Equip Coach' : 'Equipo Coach',
       badge: 'PIN',
       icon: UserCheck,
       accent: 'bg-eucalyptus-soft text-eucalyptus-deep border-eucalyptus/30',
       onClick: () => {
         openPinModal(
-          lang === 'ca' ? 'Accés Professora Coach' : 'Acceso Profesora Coach',
+          lang === 'ca' ? 'Accés Equip Coach' : 'Acceso Equipo Coach',
           () => {
             void enterRoleWithAudio('COACH');
           }
@@ -475,7 +475,7 @@ export const SplashOverlay: React.FC<SplashOverlayProps> = ({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[14px] font-semibold text-ink-obsidian">
-                    {lang === 'ca' ? 'Entrar com a Convidat' : 'Entrar como Invitado'}
+                    {lang === 'ca' ? 'Entrar com a visitant' : 'Entrar como visitante'}
                   </p>
                   <p className="text-[11px] text-ink-stone truncate">
                     {lang === 'ca' ? 'Veure agenda, galeria i tarifes' : 'Ver agenda, galería y tarifas'}

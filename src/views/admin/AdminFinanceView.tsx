@@ -309,7 +309,7 @@ export const AdminFinanceView: React.FC = () => {
             </p>
           </div>
           <div className="p-2.5 rounded-xl bg-linen-ivory/90 border border-sand/80">
-            <p className="text-[9px] uppercase text-ink-stone">Alumnas Shaleta activas</p>
+            <p className="text-[9px] uppercase text-ink-stone">Alumnado Shaleta activo</p>
             <p className="text-[13px] font-bold tabular-nums text-ink-obsidian">
               {metrics.activeShaletaStudentsCount} · media {metrics.avgStudentsPerClass}/clase
             </p>

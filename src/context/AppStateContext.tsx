@@ -701,7 +701,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toast(
         args.wantsShaleta
           ? 'Cuenta creada. Laura revisará tu solicitud de plaza en Shaleta.'
-          : '¡Bienvenida a Shaleta! Ya puedes explorar retiros, domingos y talleres.',
+          : '¡Te damos la bienvenida a Shaleta! Ya puedes explorar retiros, domingos y talleres.',
         'success'
       );
 
@@ -724,7 +724,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (authRes.user) {
         if (authRes.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
           setRole('ADMIN');
-          toast('Bienvenida, Laura.', 'success');
+          toast('Hola, Laura.', 'success');
           return { ok: true, role: 'ADMIN' };
         }
 
@@ -746,7 +746,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
               const nextRole: AppRole = fetched.role;
               setRole(nextRole);
-              toast(`Bienvenida, ${fetched.fullName || authRes.user.displayName || 'Shaleta'}.`, 'success');
+              toast(`Te damos la bienvenida, ${fetched.fullName || authRes.user.displayName || 'Shaleta'}.`, 'success');
               return { ok: true, role: nextRole };
             }
             const localMatchByEmail = state.students.find((s) => s.email.toLowerCase() === cleanEmail);
@@ -757,7 +757,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 setActiveStudentId(localMatchByEmail.id);
               }
               setRole(localMatchByEmail.role);
-              toast(`Bienvenida, ${localMatchByEmail.fullName}.`, 'success');
+              toast(`Te damos la bienvenida, ${localMatchByEmail.fullName}.`, 'success');
               return { ok: true, role: localMatchByEmail.role };
             }
             if (fetched.role === 'COACH') {
@@ -765,7 +765,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
             const nextRole: AppRole = fetched.role;
             setRole(nextRole);
-            toast(`Bienvenida, ${fetched.fullName || authRes.user.displayName || 'Shaleta'}.`, 'success');
+            toast(`Te damos la bienvenida, ${fetched.fullName || authRes.user.displayName || 'Shaleta'}.`, 'success');
             return { ok: true, role: nextRole };
           }
         } catch (e) {
@@ -781,7 +781,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setActiveStudentId(localMatch.id);
           }
           setRole(localMatch.role);
-          toast(`Bienvenida, ${localMatch.fullName}.`, 'success');
+          toast(`Te damos la bienvenida, ${localMatch.fullName}.`, 'success');
           return { ok: true, role: localMatch.role };
         }
 
@@ -820,7 +820,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }));
         setActiveStudentId(authRes.user.uid);
         setRole('STUDENT');
-        toast(`Bienvenida, ${fallbackStudent.fullName}.`, 'success');
+        toast(`Te damos la bienvenida, ${fallbackStudent.fullName}.`, 'success');
         return { ok: true, role: 'STUDENT' };
       }
 
@@ -974,7 +974,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             body: `Trámite con 1 mes de antelación (${type === 'UPGRADE_1_TO_2' ? upgradeEff : effectiveMonth}).`,
             kind: 'PLAN_CHANGE_STATUS',
             senderRole: 'STUDENT',
-            senderName: prev.students.find((s) => s.id === studentId)?.fullName ?? 'Alumna',
+            senderName: prev.students.find((s) => s.id === studentId)?.fullName ?? 'Miembro',
             read: false,
             createdAt: new Date().toISOString(),
           },
@@ -1410,7 +1410,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             balanceDueCents: evt.priceCents,
             paymentStatus: 'UPCOMING',
           };
-          toastMsg = '¡Apuntada como interesada! Te avisaremos cuando se alcance el mínimo.';
+          toastMsg = '¡Tu interés queda anotado! Te avisaremos cuando se alcance el mínimo.';
           toastTone = 'success';
         }
 
@@ -1429,7 +1429,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 id: `not-quorum-${Date.now()}`,
                 recipientScope: 'ALL_STUDENTS',
                 title: `¡Mínimo alcanzado! · ${evt.title}`,
-                body: `Ya somos ${quorumCount} interesadas/confirmadas (mín. ${evt.minParticipants}). El pago ahora es obligatorio para confirmar tu plaza.`,
+                body: `Ya somos ${quorumCount} personas en la lista (mín. ${evt.minParticipants}). El pago ahora es obligatorio para confirmar tu plaza.`,
                 kind: 'QUORUM_ALERT',
                 senderRole: 'ADMIN',
                 senderName: prev.settings.founderName,
@@ -1602,7 +1602,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             : s
         ),
       }));
-      toast('Todas las asistentes marcadas como presentes.', 'success');
+      toast('Asistencia marcada para todo el grupo.', 'success');
     },
     [toast]
   );
@@ -2106,7 +2106,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       toast(
         patch.notifyAll
-          ? 'Sesión actualizada y aviso enviado a todas las alumnas.'
+          ? 'Sesión actualizada y aviso enviado al alumnado.'
           : 'Sesión actualizada.',
         'success'
       );
@@ -2172,7 +2172,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       toast(
         notifyAll
-          ? 'Estado de la sesión actualizado y aviso enviado a todas las alumnas.'
+          ? 'Estado de la sesión actualizado y aviso enviado al alumnado.'
           : 'Estado de la sesión actualizado.',
         'warning'
       );
@@ -2236,13 +2236,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         new Notification('Recordatorio de cuota · Shaleta', {
-          body: `Enviado aviso a ${count} alumnas pendientes.`,
+          body: `Enviado aviso a ${count} personas pendientes.`,
           icon: '/images/shaleta-logo-transparent.png',
         });
       }
-      toast(`Recordatorio enviado a la campana de ${count} alumnas pendientes.`, 'success');
+      toast(`Recordatorio enviado a la campana de ${count} personas pendientes.`, 'success');
     } else {
-      toast('Todas las alumnas activas están al día de pago.', 'calm');
+      toast('Todo el alumnado activo está al día de pago.', 'calm');
     }
     return count;
   }, [state.students, toast]);
@@ -2300,13 +2300,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (count > 0) {
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         new Notification('Recordatorio mensual automático · Shaleta', {
-          body: `Aviso del lunes de última semana enviado a ${count} alumnas pendientes.`,
+          body: `Aviso del lunes de última semana enviado a ${count} personas pendientes.`,
           icon: '/images/shaleta-logo-transparent.png',
         });
       }
-      toast(`Recordatorio automático enviado a ${count} alumnas pendientes.`, 'success');
+      toast(`Recordatorio automático enviado a ${count} personas pendientes.`, 'success');
     } else {
-      toast('Todas las alumnas de Shaleta están al día de pago.', 'calm');
+      toast('Todo el alumnado de Shaleta está al día de pago.', 'calm');
     }
     return count;
   }, [isAdminAuthenticated, state.students, toast]);
@@ -2380,7 +2380,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ),
         };
       });
-      toast('Alumna dada de alta en Shaleta (clave temporal: Shaleta2027).', 'success');
+      toast('Persona dada de alta en Shaleta (clave temporal: Shaleta2027).', 'success');
     },
     [toast]
   );
@@ -2516,7 +2516,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 id: `not-wel-${Date.now()}-${st.id}`,
                 recipientScope: 'STUDENT',
                 recipientId: st.id,
-                title: '¡Bienvenida a Shaleta!',
+                title: '¡Te damos la bienvenida a Shaleta!',
                 body: `Tu pago por ${paymentMethodLabel(sub.method)} ha sido confirmado. Ya tienes activa tu plaza (${daysLabel}) y puedes reservar tus sesiones.`,
                 kind: 'PLAN_CHANGE_STATUS',
                 senderRole: 'ADMIN',
@@ -2777,7 +2777,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 id: `not-wel-${Date.now()}-${studentId}`,
                 recipientScope: 'STUDENT' as const,
                 recipientId: studentId,
-                title: '¡Bienvenida a Shaleta!',
+                title: '¡Te damos la bienvenida a Shaleta!',
                 body: `Tu pago por ${paymentMethodLabel(method)} está confirmado. Tu tarifa ya está activa.`,
                 kind: 'PLAN_CHANGE_STATUS' as const,
                 senderRole: 'ADMIN' as const,
@@ -2862,7 +2862,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createdAt: new Date().toISOString(),
       };
       setState((prev) => ({ ...prev, students: [next, ...prev.students] }));
-      toast('Alumna añadida.', 'success');
+      toast('Persona añadida.', 'success');
     },
     [toast]
   );
@@ -3232,7 +3232,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       toast(
         payload.paymentMode === 'INTERESTED'
-          ? 'Interesada añadida a la lista del evento.'
+          ? 'Persona añadida a la lista de interés del evento.'
           : `Asistente añadida (${paymentMethodLabel(payload.paymentMethod)}).`,
         'success'
       );
@@ -3273,7 +3273,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           id: `not-payreq-all-${Date.now()}`,
           recipientScope: 'ALL_STUDENTS',
           title: `Quórum completado · ${evt.title}`,
-          body: `¡Somos ≥${evt.minParticipants}! Quienes estabais interesadas podéis completar el pago para asegurar vuestra plaza.`,
+          body: `¡Somos ≥${evt.minParticipants}! Quienes os anotasteis en la encuesta podéis completar el pago para asegurar vuestra plaza.`,
           kind: 'QUORUM_ALERT',
           senderRole: 'ADMIN',
           senderName: prev.settings.founderName,
@@ -3291,7 +3291,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       toast(
         interestedCount > 0
-          ? `Aviso de pago obligatorio enviado (${interestedCount} interesadas).`
+          ? `Aviso de pago obligatorio enviado (${interestedCount} en encuesta).`
           : 'Aviso de quórum y pago obligatorio enviado.',
         'success'
       );
@@ -3346,7 +3346,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           id: `not-canc-${Date.now()}`,
           recipientScope: 'ALL_STUDENTS',
           title: `Domingo cancelado · ${evt.title}`,
-          body: `No se alcanzó el mínimo de ${evt.minParticipants} personas. Gestionaremos la devolución íntegra a todas las asistentes que habían pagado.`,
+          body: `No se alcanzó el mínimo de ${evt.minParticipants} personas. Gestionaremos la devolución íntegra a todas las personas que habían pagado.`,
           kind: 'GROUP_ANNOUNCEMENT',
           senderRole: 'ADMIN',
           senderName: prev.settings.founderName,

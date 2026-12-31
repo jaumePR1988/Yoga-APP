@@ -65,7 +65,7 @@ test.describe('Laura · Directora (Admin)', () => {
     const unpaidCard = cashBtn.locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
     await expect(unpaidCard.getByRole('button', { name: /^Bizum$/i })).toBeVisible();
     await cashBtn.click();
-    await unpaidCard.getByRole('button', { name: /Pagada/i }).click();
+    await unpaidCard.getByRole('button', { name: /Pagado/i }).click();
     await expect(reminderHeading).not.toHaveText(initialHeadingText);
 
     await assertNoHorizontalOverflow(page);
@@ -128,14 +128,14 @@ test.describe('Laura · Directora (Admin)', () => {
     await expect(sessSheet).toBeHidden();
 
     // --- Alumnas ---
-    await page.getByRole('button', { name: /^Alumnas$/i }).click();
-    await expect(page.getByText(/Alterna \(M\/J\)/i).first()).toBeVisible();
+    await page.getByRole('button', { name: /^Alumnado$/i }).click();
+    await expect(page.getByText(/Flexible \(M\/J\)/i).first()).toBeVisible();
     await expect(page.getByText(/Solo Eventos/i).first()).toBeVisible();
     await expect(page.getByText(/1 día · Martes/i).first()).toBeVisible();
     await expect(page.getByText(/1 día · Jueves/i).first()).toBeVisible();
 
     // Search a student
-    const searchInput = page.getByPlaceholder(/Buscar alumna/i);
+    const searchInput = page.getByPlaceholder(/Buscar persona/i);
     await searchInput.fill('Laura');
     await expect(page.getByText(/personas/i)).toBeVisible();
     await searchInput.fill('');
@@ -144,7 +144,7 @@ test.describe('Laura · Directora (Admin)', () => {
     await page.getByRole('button', { name: /^1d ·/i }).click();
     const firstOneDayBtn = page
       .locator('main button')
-      .filter({ hasText: /1 día ·|Alterna \(M\/J\)/ })
+      .filter({ hasText: /1 día ·|Flexible \(M\/J\)/ })
       .first();
     await firstOneDayBtn.click();
 
@@ -161,7 +161,7 @@ test.describe('Laura · Directora (Admin)', () => {
     const roleSelect = stuSheet.getByLabel(/Rol en la app/i);
     await expect(roleSelect).toBeVisible();
     const roleOptions = await roleSelect.locator('option').allTextContents();
-    expect(roleOptions.some((t) => /Alumna/i.test(t))).toBe(true);
+    expect(roleOptions.some((t) => /Miembro/i.test(t))).toBe(true);
     expect(roleOptions.some((t) => /Coach/i.test(t))).toBe(true);
     expect(roleOptions.some((t) => /Cofundadora/i.test(t))).toBe(true);
     await stuSheet.getByRole('button', { name: 'Cerrar', exact: true }).click();
@@ -169,11 +169,11 @@ test.describe('Laura · Directora (Admin)', () => {
 
     // Reset filter and create a new student
     await page.getByRole('button', { name: /^Todas$/i }).click();
-    await page.getByRole('button', { name: /Nueva alumna/i }).click();
+    await page.getByRole('button', { name: /Añadir persona/i }).click();
     const newStuSheet = page.getByRole('dialog').last();
     await newStuSheet.getByPlaceholder('Nombre completo').fill('Elena E2E Prueba');
     await newStuSheet.getByPlaceholder('Email').fill('elena.e2e@shaleta.es');
-    await newStuSheet.getByRole('button', { name: /Guardar alumna/i }).click();
+    await newStuSheet.getByRole('button', { name: /Guardar persona/i }).click();
     await expect(newStuSheet).toBeHidden();
     await expect(page.getByText('Elena E2E Prueba')).toBeVisible();
 
@@ -183,7 +183,7 @@ test.describe('Laura · Directora (Admin)', () => {
     await expect(page.getByText('Fijas Martes')).toBeVisible();
     await expect(page.getByText('Fijas Jueves')).toBeVisible();
     await expect(page.getByText('2 días (M y J)')).toBeVisible();
-    await expect(page.getByText('Alternas (M/J)')).toBeVisible();
+    await expect(page.getByText('Flexibles (M/J)')).toBeVisible();
     await expect(page.getByText(/plaza[s]? libre[s]? ahora|Completo/i).first()).toBeVisible();
 
     await assertNoHorizontalOverflow(page);
@@ -203,7 +203,7 @@ test.describe('Laura · Directora (Admin)', () => {
     // --- Retiros ---
     const retreatCardBtn = page
       .locator('main button')
-      .filter({ hasText: /Inscritas/ })
+      .filter({ hasText: /Plazas/ })
       .first();
     await retreatCardBtn.click();
     const retreatSheet = page.getByRole('dialog').last();
@@ -251,7 +251,7 @@ test.describe('Laura · Directora (Admin)', () => {
     await expect(pollSheet).toBeHidden();
     await expect(page.getByText(/0 pag \+ 0 enc \/ 7/i).first()).toBeVisible();
 
-    await expect(page.getByText(/Confirmadas \(pagadas\)/i).first()).toBeVisible();
+    await expect(page.getByText(/Plazas confirmadas \(con pago\)/i).first()).toBeVisible();
     await expect(page.getByText(/Encuesta \(sin pagar\)/i).first()).toBeVisible();
 
     const mandatoryPayBtn = page

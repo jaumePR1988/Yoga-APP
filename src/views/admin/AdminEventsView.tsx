@@ -271,7 +271,7 @@ export const AdminEventsView: React.FC = () => {
     const freeSpots = Math.max(0, maxCap - igEvent.confirmedCount);
     const spotsLabel =
       igEvent.maxParticipants === null
-        ? `${igEvent.confirmedCount} apuntadas`
+        ? `${igEvent.confirmedCount} plazas confirmadas`
         : freeSpots === 0
           ? 'Plazas completas'
           : `${freeSpots} ${freeSpots === 1 ? 'plaza libre' : 'plazas libres'}`;
@@ -589,7 +589,7 @@ export const AdminEventsView: React.FC = () => {
       region: hRegion.trim() || 'Catalunya',
       address: hRegion.trim() || 'Catalunya',
       googleMapsUrl: 'https://maps.google.com/?q=Catalunya',
-      contactName: 'Propietario',
+      contactName: 'Contacto',
       contactPhoneE164: '+34600000000',
       pricingModel: hModel,
       wholeHouseTotalCents: hModel === 'WHOLE_HOUSE' ? Math.round(Number(hTotal) * 100) : 0,
@@ -760,7 +760,7 @@ export const AdminEventsView: React.FC = () => {
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-center pt-1">
                         <div className="p-2 rounded-xl bg-travertine">
-                          <p className="text-[9px] uppercase text-ink-stone">Inscritas</p>
+                          <p className="text-[9px] uppercase text-ink-stone">Plazas</p>
                           <p className="text-[13px] font-bold tabular-nums">
                             {evt.participants.length}/{evt.maxParticipants}
                           </p>
@@ -1017,7 +1017,7 @@ export const AdminEventsView: React.FC = () => {
                   <div className="grid grid-cols-2 gap-2 text-center">
                     <div className="p-2 rounded-xl bg-eucalyptus-soft/75 border border-eucalyptus/30">
                       <p className="text-[9px] uppercase font-bold text-eucalyptus-deep">
-                        Confirmadas (pagadas)
+                        Plazas confirmadas (con pago)
                       </p>
                       <p className="font-serif text-[24px] leading-none tabular-nums text-ink-obsidian mt-1">
                         {confirmedPaidCount}
@@ -1155,7 +1155,7 @@ export const AdminEventsView: React.FC = () => {
                               <span>{p.fullName}</span>
                               {p.rosterStatus === 'CONFIRMED' && (
                                 <span className="px-1.5 py-0.5 rounded-full bg-eucalyptus-soft text-eucalyptus-deep text-[9px] font-bold">
-                                  Pagada
+                                  Pagado
                                 </span>
                               )}
                               {p.rosterStatus === 'INTERESTED' && (
@@ -1787,7 +1787,7 @@ export const AdminEventsView: React.FC = () => {
                           checked={expIncOrg}
                           onChange={(e) => setExpIncOrg(e.target.checked)}
                         />
-                        <span>Incluye organizadoras</span>
+                        <span>Incluye equipo organizador</span>
                       </label>
                       <button
                         type="button"
@@ -2163,7 +2163,7 @@ export const AdminEventsView: React.FC = () => {
                             toast(
                               vis === 'PUBLIC'
                                 ? 'Ubicación exacta visible para todo el mundo.'
-                                : 'Ubicación exacta visible solo para inscritas.',
+                                : 'Ubicación exacta visible solo para asistentes.',
                               'success'
                             );
                           }}
@@ -2173,7 +2173,7 @@ export const AdminEventsView: React.FC = () => {
                               : 'text-ink-stone'
                           }`}
                         >
-                          {vis === 'PUBLIC' ? 'Pública' : 'Solo inscritas'}
+                          {vis === 'PUBLIC' ? 'Pública' : 'Solo asistentes'}
                         </button>
                       ))}
                     </div>
@@ -2349,7 +2349,7 @@ export const AdminEventsView: React.FC = () => {
             <form onSubmit={handleSubmitAddParticipant} className="space-y-3">
               <div className="grid grid-cols-2 p-1 rounded-2xl bg-travertine border border-sand">
                 {([
-                  ['REGISTERED', 'Alumna registrada'],
+                  ['REGISTERED', 'Persona registrada'],
                   ['NEW', 'Persona nueva'],
                 ] as const).map(([src, label]) => (
                   <button
@@ -2373,7 +2373,7 @@ export const AdminEventsView: React.FC = () => {
                     type="search"
                     value={apStuQuery}
                     onChange={(e) => setApStuQuery(e.target.value)}
-                    placeholder="Buscar alumna…"
+                    placeholder="Buscar persona…"
                     className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2 text-[12px]"
                   />
                   <select
@@ -2853,7 +2853,7 @@ export const AdminEventsView: React.FC = () => {
               checked={pollNotifyStudents}
               onChange={(e) => setPollNotifyStudents(e.target.checked)}
             />
-            <span>Enviar aviso a todas las alumnas</span>
+            <span>Enviar aviso a todo el alumnado</span>
           </label>
 
           {(() => {
@@ -2968,7 +2968,7 @@ export const AdminEventsView: React.FC = () => {
                   checked={hOrgPays}
                   onChange={(e) => setHOrgPays(e.target.checked)}
                 />
-                <span>Las organizadoras también pagan por persona</span>
+                <span>El equipo organizador también paga por persona</span>
               </label>
             </div>
           )}
@@ -2993,14 +2993,14 @@ export const AdminEventsView: React.FC = () => {
         open={Boolean(transferModal)}
         onClose={() => setTransferModal(null)}
         title="Ceder plaza pagada"
-        subtitle={`De ${transferModal?.fromName ?? ''} a una amiga (sin doble cobro)`}
+        subtitle={`De ${transferModal?.fromName ?? ''} a otra persona (sin doble cobro)`}
       >
         <div className="space-y-3">
           <input
             type="text"
             value={trName}
             onChange={(e) => setTrName(e.target.value)}
-            placeholder="Nombre de la nueva asistente"
+            placeholder="Nombre de la nueva persona asistente"
             className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
           />
           <input

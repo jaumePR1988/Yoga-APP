@@ -65,7 +65,7 @@ export function attachErrorGuards(page: Page): ErrorGuard {
 
 export async function skipPreloader(page: Page): Promise<void> {
   const guestCta = page.getByRole('button', {
-    name: /Entrar como Invitado|Entrar com a Convidat/i,
+    name: /Entrar como visitante|Entrar com a visitant/i,
   });
   const preloaderButton = page.getByRole('button', {
     name: /Mollet\s*·\s*Gallecs/i,
@@ -83,7 +83,7 @@ export async function skipPreloader(page: Page): Promise<void> {
 }
 
 export async function openDemoAccordion(page: Page): Promise<void> {
-  const demoOption = page.getByRole('button', { name: /Alumna Shaleta/i });
+  const demoOption = page.getByRole('button', { name: /Miembro Shaleta/i });
   if (await demoOption.isVisible()) {
     return;
   }
@@ -138,7 +138,7 @@ export async function enterDirectDemo(
   await expect(pinInput).toHaveCount(0);
 
   const guestCta = page.getByRole('button', {
-    name: /Entrar como Invitado|Entrar com a Convidat/i,
+    name: /Entrar como visitante|Entrar com a visitant/i,
   });
   await expect(guestCta).toBeHidden({ timeout: 15_000 });
 }

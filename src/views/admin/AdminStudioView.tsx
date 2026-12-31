@@ -33,7 +33,7 @@ const PRESET_GALLERY_IMAGES = [
 ];
 
 const ROLE_LABEL: Record<StudentRecord['role'], string> = {
-  STUDENT: 'Alumna',
+  STUDENT: 'Miembro',
   COACH: 'Coach puntual',
   COFOUNDER: 'Cofundadora Arte y Asana',
   ADMIN: 'Directora',
@@ -313,7 +313,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
               Material Necesario (Curso 2026–2027)
             </h3>
             <p className="text-[11px] text-ink-stone">
-              Visible para alumnas y visitantes en la ficha del estudio
+              Visible para alumnado y visitantes en la ficha del estudio
             </p>
           </div>
           <a
@@ -385,7 +385,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
               Roles asignados (Coach y Cofundadora)
             </h3>
             <p className="text-[10px] text-ink-stone">
-              Puedes asignar más roles desde la ficha de cada alumna en Shaleta
+              Puedes asignar más roles desde la ficha de cada persona en Shaleta
             </p>
           </div>
         </div>
@@ -423,7 +423,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
                         aria-label={`Cambiar rol de ${u.fullName}`}
                         className="flex-1 rounded-lg bg-linen-ivory border border-sand px-2.5 py-1.5 text-[11px]"
                       >
-                        <option value="STUDENT">Alumna</option>
+                        <option value="STUDENT">Miembro</option>
                         <option value="COACH">Coach puntual</option>
                         <option value="COFOUNDER">Cofundadora Arte y Asana</option>
                         <option value="ADMIN">Directora</option>
@@ -433,7 +433,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
                         onClick={() => setUserRoleAdmin(u.id, 'STUDENT')}
                         className="px-2.5 py-1.5 rounded-full border border-sand bg-linen-ivory text-[10px] font-semibold text-ink-stone shrink-0"
                       >
-                        Pasar a Alumna
+                        Pasar a Miembro
                       </button>
                     </div>
                   )}
@@ -617,7 +617,7 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
         open={addPhotoOpen}
         onClose={() => setAddPhotoOpen(false)}
         title="Añadir fotografía"
-        subtitle="Visible en la pestaña Galería (Alumnas y Visitantes)"
+        subtitle="Visible en la pestaña Galería (Alumnado y Visitantes)"
       >
         <form onSubmit={handleAddPhoto} className="space-y-3">
           <input

@@ -93,7 +93,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({
   const handleSignIn = async () => {
     const res = await signInWithGoogle();
     if (res.user) {
-      toast('Bienvenida a Shaleta.', 'success');
+      toast('Te damos la bienvenida a Shaleta.', 'success');
       setRole('STUDENT');
     } else if (res.errorMessage) {
       toast(res.errorMessage, 'warning');
@@ -168,7 +168,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({
                         onClick={onOpenAccess}
                         className="px-4 py-2.5 rounded-full bg-linen-ivory/20 backdrop-blur border border-linen-ivory/35 text-linen-ivory text-[12px] font-medium active:scale-95"
                       >
-                        Acceso alumnas
+                        Acceso alumnado
                       </button>
                     </div>
                   </div>
@@ -562,7 +562,7 @@ export const VisitorApp: React.FC<VisitorAppProps> = ({
                     {
                       id: 'faq-4',
                       q: 'Si reservo un Domingo y no puedo ir, ¿pierdo la plaza?',
-                      a: 'Los domingos no admiten cancelación, pero puedes solicitar ceder tu plaza a una amiga desde la app para que Laura la confirme sin coste.',
+                      a: 'Los domingos no admiten cancelación, pero puedes solicitar ceder tu plaza a otra persona desde la app para que Laura la confirme sin coste.',
                     },
                   ].map((item) => {
                     const open = openNormId === item.id;

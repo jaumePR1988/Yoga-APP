@@ -453,7 +453,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                         onClick={() => setUpgradeSheetOpen(true)}
                         className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold shadow-warm active:scale-[0.98]"
                       >
-                        Pasar a Alumna Shaleta
+                        Pasar a Miembro Shaleta
                       </button>
                     )}
                   </div>
@@ -676,7 +676,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                       Tu perfil
                     </span>
                     <h2 className="font-serif text-[24px] leading-tight text-ink-obsidian">
-                      Alumna de Eventos
+                      Miembro de Eventos
                     </h2>
                     <p className="text-[12px] text-ink-earth">
                       Participa en Retiros, Domingos de yoga y talleres de Arte y Asana.
@@ -759,7 +759,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                             {evt.startDate} ·{' '}
                             {bill && bill.balanceDueCents > 0
                               ? `Resto pte: ${formatEur(bill.balanceDueCents)}`
-                              : 'Confirmada'}
+                              : 'Plaza confirmada'}
                           </p>
                         </div>
                       </button>
@@ -843,7 +843,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                           <div className="space-y-1">
                             <div className="flex justify-between text-[11px] text-ink-stone tabular-nums gap-2">
                               <span>
-                                <strong>{paidCount}</strong> pagadas · <strong>{interestedCount}</strong> en encuesta / mín. {minQ}
+                                <strong>{paidCount}</strong> plazas pagadas · <strong>{interestedCount}</strong> en encuesta / mín. {minQ}
                                 {evt.maxParticipants ? ` · máx. ${evt.maxParticipants}` : ''}
                               </span>
                               <span className={quorumReached ? 'text-eucalyptus-deep font-semibold' : ''}>
@@ -909,7 +909,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                                     }
                                     className="flex-1 py-2 rounded-full border border-terracotta/40 bg-terracotta-soft text-[11px] font-semibold text-terracotta-dark"
                                   >
-                                    Ceder a amiga
+                                    Ceder plaza
                                   </button>
                                 </div>
                               )}
@@ -937,7 +937,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                           ) : me?.rosterStatus === 'INTERESTED' ? (
                             <div className="space-y-2 pt-1">
                               <div className="p-2.5 rounded-xl bg-ochre-soft/80 border border-ochre/30 text-[11.5px] text-ochre-deep text-center font-medium">
-                                Apuntada en la encuesta · Te avisaremos al llegar a {minQ}.
+                                En la encuesta · Te avisaremos al llegar a {minQ}.
                               </div>
                               <button
                                 type="button"
@@ -1033,7 +1033,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                           onClick={() => setUpgradeSheetOpen(true)}
                           className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12.5px] font-semibold shadow-warm active:scale-[0.98]"
                         >
-                          Pasar a Alumna Shaleta
+                          Pasar a Miembro Shaleta
                         </button>
                       )}
                     </div>
@@ -1383,7 +1383,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                           {me ? (
                             <div className="pt-2 border-t border-sand/60 space-y-2">
                               <div className="flex justify-between text-[11px] tabular-nums">
-                                <span className="text-eucalyptus-deep font-semibold">Inscrita</span>
+                                <span className="text-eucalyptus-deep font-semibold">Con plaza</span>
                                 {bill && bill.balanceDueCents > 0 ? (
                                   <span className="text-ochre-deep font-semibold">
                                     Resto pendiente: {formatEur(bill.balanceDueCents)}
@@ -1491,7 +1491,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                       </>
                     ) : (
                       <>
-                        <span className="text-ink-earth">Alumna de Eventos</span>
+                        <span className="text-ink-earth">Miembro de Eventos</span>
                         <span className="text-[11px] font-semibold text-ink-stone">Sin tarifa M/J</span>
                       </>
                     )}
@@ -1533,7 +1533,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                         onClick={() => setUpgradeSheetOpen(true)}
                         className="w-full py-2.5 rounded-full bg-terracotta text-linen-ivory text-[12px] font-semibold active:scale-[0.98]"
                       >
-                        Pasar a Alumna Shaleta
+                        Pasar a Miembro Shaleta
                       </button>
                     )}
                   </div>
@@ -1785,7 +1785,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
       >
         <div className="space-y-3.5">
           <p className="text-[13px] text-ink-earth leading-relaxed">
-            Las sesiones de domingo <strong>no admiten cancelación ni reembolso</strong>. Si lo prefieres, puedes ceder tu plaza pagada a una amiga antes de la clase.
+            Las sesiones de domingo <strong>no admiten cancelación ni reembolso</strong>. Si lo prefieres, puedes ceder tu plaza pagada a otra persona antes de la clase.
           </p>
           <button
             type="button"
@@ -1798,7 +1798,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
             }}
             className="w-full py-3 rounded-full bg-terracotta-soft border border-terracotta/40 text-terracotta-dark text-[13px] font-semibold"
           >
-            Mejor ceder mi plaza a una amiga
+            Mejor ceder mi plaza a otra persona
           </button>
           <div className="flex gap-2">
             <button
@@ -1932,7 +1932,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
       <BottomSheet
         open={Boolean(transferTarget)}
         onClose={() => setTransferTarget(null)}
-        title="Ceder mi plaza a una amiga"
+        title="Ceder mi plaza a otra persona"
         subtitle={transferTarget?.title}
       >
         <div className="space-y-3">
@@ -1943,7 +1943,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
             type="text"
             value={friendName}
             onChange={(e) => setFriendName(e.target.value)}
-            placeholder="Nombre de tu amiga *"
+            placeholder="Nombre de la otra persona *"
             className="w-full rounded-xl bg-linen-ivory border border-sand px-3 py-2.5 text-[13px]"
           />
           <input
@@ -2306,7 +2306,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
       <BottomSheet
         open={upgradeSheetOpen}
         onClose={() => setUpgradeSheetOpen(false)}
-        title="Pasar a Alumna Shaleta"
+        title="Pasar a Miembro Shaleta"
         subtitle="Martes y Jueves · 20:00–21:00 h · Espai Shaleta"
       >
         <div className="space-y-4">

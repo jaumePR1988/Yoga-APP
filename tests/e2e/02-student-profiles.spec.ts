@@ -14,11 +14,11 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
 
     await page.goto('/');
     await skipPreloader(page);
-    await enterDirectDemo(page, /Alumna Eventos/i);
+    await enterDirectDemo(page, /Miembro Eventos/i);
 
     // Landing en espacio estudiante de Eva
     await expect(page.getByText(/Hola,\s*Eva/i)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(/Alumna de Eventos/i)).toBeVisible();
+    await expect(page.getByText(/Miembro de Eventos/i)).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
     // Pestaña Clases -> NO muestra segmento Shaleta (M/J), muestra Domingos y Calendario
@@ -36,12 +36,12 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
 
     // Volver a Inicio -> Pasar a Alumna Shaleta -> 1 día/sem (Martes) + Bizum (sin "alterna")
     await page.getByRole('navigation').getByRole('button', { name: /Inicio/i }).click();
-    await page.getByRole('button', { name: /Pasar a Alumna Shaleta/i }).click();
+    await page.getByRole('button', { name: /Pasar a Miembro Shaleta/i }).click();
 
-    await expect(page.getByRole('heading', { name: /Pasar a Alumna Shaleta/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /Pasar a Miembro Shaleta/i })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.locator('body')).not.toContainText(/alterna/i);
+    await expect(page.locator('body')).not.toContainText(/alterna|flexible/i);
 
     await page.getByRole('button', { name: /1 día\/sem \(Martes\)/i }).click();
     const upgradeDialog = page.getByRole('dialog');
@@ -67,7 +67,7 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
 
     await page.goto('/');
     await skipPreloader(page);
-    await enterDirectDemo(page, /Alumna Shaleta/i);
+    await enterDirectDemo(page, /Miembro Shaleta/i);
 
     // INICIO
     await expect(page.getByText(/Hola,\s*Anna/i)).toBeVisible({ timeout: 10_000 });
@@ -160,7 +160,7 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
 
     // Cambia a segmento Domingos -> comprueba barra de encuesta / estado
     await page.getByRole('button', { name: /^Domingos$/i }).click();
-    await expect(page.getByText(/pagadas · .* en encuesta \/ mín\. 7/i).first()).toBeVisible({
+    await expect(page.getByText(/plazas pagadas · .* en encuesta \/ mín\. 7/i).first()).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByText(/Plaza confirmada/i).first()).toBeVisible();
@@ -190,7 +190,7 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
     await page.getByRole('navigation').getByRole('button', { name: /Perfil/i }).click();
     await expect(page.getByRole('heading', { name: /Anna Soler/i })).toBeVisible();
     await expect(page.getByText(/clases en calendario/i)).toBeVisible();
-    await expect(page.locator('body')).not.toContainText(/alterna/i);
+    await expect(page.locator('body')).not.toContainText(/alterna|flexible/i);
 
     const phoneInput = page.getByPlaceholder(/Teléfono WhatsApp/i);
     await phoneInput.fill('+34611223399');

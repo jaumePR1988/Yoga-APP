@@ -11,7 +11,7 @@ export const translations = {
     },
     roles: {
       VISITOR: 'Visitante',
-      STUDENT: 'Alumna',
+      STUDENT: 'Miembro',
       COACH: 'Coach',
       COFOUNDER: 'Cofundadora',
       ADMIN: 'Laura',
@@ -32,7 +32,7 @@ export const translations = {
       },
       coach: {
         agenda: 'Agenda',
-        students: 'Alumnas',
+        students: 'Alumnado',
         notices: 'Avisos',
       },
       cofounder: {
@@ -123,7 +123,7 @@ export const translations = {
       depositNow: 'Paga y señal hoy',
       remainingLater: 'Resto pendiente antes del evento',
       noCancelLabel:
-        'Acepto la política sin cancelación (no reembolsable; puedo solicitar ceder mi plaza a una amiga vía Laura).',
+        'Acepto la política sin cancelación (no reembolsable; puedo solicitar ceder mi plaza a otra persona vía Laura).',
       bizumP2P: 'Bizum',
       cash: 'Efectivo',
       bankTransfer: 'Transferencia',
@@ -174,7 +174,7 @@ export const translations = {
     },
     roles: {
       VISITOR: 'Visitant',
-      STUDENT: 'Alumna',
+      STUDENT: 'Membre',
       COACH: 'Coach',
       COFOUNDER: 'Cofundadora',
       ADMIN: 'Laura',
@@ -195,7 +195,7 @@ export const translations = {
       },
       coach: {
         agenda: 'Agenda',
-        students: 'Alumnes',
+        students: 'Alumnat',
         notices: 'Avisos',
       },
       cofounder: {
@@ -286,7 +286,7 @@ export const translations = {
       depositNow: 'Paga i senyal avui',
       remainingLater: 'Resta pendent abans de l’esdeveniment',
       noCancelLabel:
-        'Accepto la política sense cancel·lació (no reemborsable; puc demanar cedir la meva plaça a una amiga via Laura).',
+        'Accepto la política sense cancel·lació (no reemborsable; puc demanar cedir la meva plaça a una altra persona via Laura).',
       bizumP2P: 'Bizum',
       cash: 'Efectiu',
       bankTransfer: 'Transferència',

@@ -95,7 +95,7 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
     if (!payload) return '';
     return generatePaymentReference(
       payload.targetType.slice(0, 5),
-      payerName.trim() || (role === 'VISITOR' ? 'INVITADA' : activeStudent.fullName)
+      payerName.trim() || (role === 'VISITOR' ? 'VISITANTE' : activeStudent.fullName)
     );
   }, [payload?.targetId, payload?.targetType, payerName, activeStudent.fullName, role]);
 

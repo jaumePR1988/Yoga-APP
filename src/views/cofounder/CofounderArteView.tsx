@@ -786,7 +786,7 @@ export const CofounderArteView: React.FC<CofounderArteViewProps> = ({ onOpenAcce
               <div className="space-y-2">
                 {liveEvent.participants.length === 0 ? (
                   <p className="text-[12px] text-ink-stone p-3 rounded-2xl bg-linen-ivory border border-sand">
-                    Todavía no hay participantes inscritas.
+                    Todavía no hay participantes.
                   </p>
                 ) : (
                   liveEvent.participants.map((p) => {
@@ -1018,7 +1018,7 @@ export const CofounderArteView: React.FC<CofounderArteViewProps> = ({ onOpenAcce
                 partMode === 'existing' ? 'bg-linen-ivory text-ink-obsidian shadow-sm' : 'text-ink-stone'
               }`}
             >
-              Alumna existente
+              Persona registrada
             </button>
           </div>
 

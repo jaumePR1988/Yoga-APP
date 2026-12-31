@@ -127,7 +127,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
     if (role === 'VISITOR') {
       if (isInterested) {
         toggleSundayInterest(liveEvent.id, {
-          fullName: guestName.trim() || myParticipant?.fullName || 'Invitada',
+          fullName: guestName.trim() || myParticipant?.fullName || 'Visitante',
           phoneE164: trackedGuestPhone || guestPhone.trim() || myParticipant?.phoneE164 || '',
           email: guestEmail.trim() || undefined,
           dietaryIntolerances: guestIntolerances,
@@ -269,7 +269,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
           <div className="p-3.5 rounded-2xl bg-linen-ivory border border-sand space-y-2">
             <div className="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
               <span className="font-semibold text-ink-obsidian">
-                {confirmedPaidCount} pagadas · {interestedCount} en encuesta / mín. {minQ}
+                {confirmedPaidCount} plazas pagadas · {interestedCount} en encuesta / mín. {minQ}
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
@@ -293,7 +293,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
             </div>
             <p className="text-[10.5px] text-ink-stone">
               <span className="inline-block w-2 h-2 rounded-full bg-eucalyptus mr-1 align-middle" />
-              Pagadas / en verificación
+              Plazas pagadas / en verificación
               <span className="inline-block w-2 h-2 rounded-full bg-ochre/80 ml-3 mr-1 align-middle" />
               En encuesta (sin pagar aún)
             </p>
@@ -409,7 +409,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
           <div className="p-3 rounded-2xl bg-clay-soft/75 border border-clay/20 flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-clay shrink-0 mt-0.5" />
             <p className="text-[12px] text-ink-obsidian leading-snug">
-              Si no se llega al mínimo de {minQ} personas, te devolvemos el importe. Una vez confirmada la plaza, no admite cancelación; puedes avisar ausencia o solicitar ceder tu plaza a una amiga vía Laura.
+              Si no se llega al mínimo de {minQ} personas, te devolvemos el importe. Una vez confirmada la plaza, no admite cancelación; puedes avisar ausencia o solicitar ceder tu plaza a otra persona vía Laura.
             </p>
           </div>
         )}
@@ -517,7 +517,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
                     ? 'Pago pendiente de verificación'
                     : myParticipant?.rosterStatus === 'ABSENCE_NO_REFUND'
                       ? 'Ausencia comunicada'
-                      : 'Ya estás inscrita en este domingo'}
+                      : 'Ya tienes inscripción en este domingo'}
                 </span>
               </div>
             ) : isInterested && quorumReached ? (
@@ -540,7 +540,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
             ) : isInterested ? (
               <>
                 <div className="p-3 rounded-2xl bg-ochre-soft/80 border border-ochre/35 text-[12px] text-ochre-deep text-center font-medium">
-                  Apuntada en la encuesta · Te avisaremos cuando se llegue a {minQ} personas.
+                  En la encuesta · Te avisaremos cuando se llegue a {minQ} personas.
                 </div>
                 <button
                   type="button"
@@ -659,7 +659,7 @@ export const PublicEventSheet: React.FC<PublicEventSheetProps> = ({
             {liveEvent.status === 'CANCELLED'
               ? 'Sesión cancelada'
               : isConfirmedOrPending
-                ? 'Ya estás inscrita'
+                ? 'Inscripción activa'
                 : isFull
                   ? 'Plazas completas'
                   : liveEvent.depositCents > 0 && liveEvent.depositCents < liveEvent.priceCents

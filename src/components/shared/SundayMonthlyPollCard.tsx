@@ -196,7 +196,7 @@ export const SundayMonthlyPollCard: React.FC<SundayMonthlyPollCardProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink-stone">
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-eucalyptus" />
-            Pagadas / verif.
+            Plazas pagadas / verif.
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-ochre/80" />
@@ -350,7 +350,7 @@ export const SundayMonthlyPollCard: React.FC<SundayMonthlyPollCardProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[10.5px] text-ink-stone tabular-nums">
                   <span>
-                    <strong className="text-eucalyptus-deep">{paidCount}</strong> pagadas ·{' '}
+                    <strong className="text-eucalyptus-deep">{paidCount}</strong> plazas pagadas ·{' '}
                     <strong className="text-ochre-deep">{interestedCount}</strong> en encuesta / mín.{' '}
                     {minQ}
                   </span>
