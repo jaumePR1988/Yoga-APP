@@ -235,7 +235,9 @@ export const AdminStudioView: React.FC<AdminStudioViewProps> = ({ onOpenAccess }
           />
         </label>
         <label className="block">
-          <span className="text-[11px] text-ink-stone">Teléfono Bizum</span>
+          <span className="text-[11px] text-ink-stone">
+            Teléfono Bizum (Retiros, Domingos y Arte y Asana)
+          </span>
           <input
             type="text"
             value={bizum}

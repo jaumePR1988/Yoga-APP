@@ -49,6 +49,14 @@ const METHOD_OPTIONS: {
   { id: 'BANK_TRANSFER', icon: Building2 },
 ];
 
+function isShaletaTarget(targetType: PaymentSubmission['targetType']): boolean {
+  return (
+    targetType === 'SHALETA_MONTHLY' ||
+    targetType === 'SHALETA_DROP_IN' ||
+    targetType === 'SHALETA_FIFTH_WEEK'
+  );
+}
+
 export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
   payload,
   onClose,
@@ -73,10 +81,17 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
       payload.defaultStudentPhone ?? (role === 'VISITOR' ? '' : activeStudent.phoneE164);
     const defaultEmail =
       payload.defaultStudentEmail ?? (role === 'VISITOR' ? '' : activeStudent.email || '');
+    const shaletaOnly = isShaletaTarget(payload.targetType);
     setPayerName(defaultName);
     setPayerPhone(defaultPhone);
     setPayerEmail(defaultEmail);
-    setMethod(payload.defaultMethod ?? 'BIZUM_P2P');
+    setMethod(
+      shaletaOnly
+        ? payload.defaultMethod && payload.defaultMethod !== 'BIZUM_P2P'
+          ? payload.defaultMethod
+          : 'CASH'
+        : payload.defaultMethod ?? 'BIZUM_P2P'
+    );
     setNoCancelChecked(false);
     setCopiedKey(null);
     setResult(null);
@@ -100,6 +115,10 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
 
   if (!payload) return null;
 
+  const shaletaOnly = isShaletaTarget(payload.targetType);
+  const visibleMethods = shaletaOnly
+    ? METHOD_OPTIONS.filter((m) => m.id !== 'BIZUM_P2P')
+    : METHOD_OPTIONS;
   const missingPayerInfo = !payerName.trim() || !payerPhone.trim();
   const gateBlocked = Boolean(payload.requireNoCancelConsent && !noCancelChecked) || missingPayerInfo;
   const showEmailField = role === 'VISITOR' || !activeStudent.email;
@@ -197,7 +216,11 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
               {t.checkout.successPendingTitle}
             </h4>
             <p className="text-[13px] text-ink-earth mt-1.5 leading-relaxed">
-              {t.checkout.successPendingBody}
+              {shaletaOnly
+                ? lang === 'ca'
+                  ? 'Hem desat el teu concepte únic. Quan Laura confirmi el teu pagament en efectiu o transferència, veuràs la plaça confirmada.'
+                  : 'Hemos guardado tu concepto único. En cuanto Laura confirme tu pago en efectivo o transferencia, verás tu plaza confirmada.'
+                : t.checkout.successPendingBody}
             </p>
           </div>
           <div className="bg-linen-ivory rounded-2xl border border-sand p-3.5 text-left text-[12px] space-y-1.5">
@@ -316,8 +339,10 @@ export const HybridCheckoutSheet: React.FC<HybridCheckoutSheetProps> = ({
             <p className="text-[11px] uppercase tracking-wider text-ink-stone font-medium">
               {lang === 'ca' ? 'Mètode de pagament' : 'Método de pago'}
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              {METHOD_OPTIONS.map(({ id, icon: Icon }) => {
+            <div
+              className={`grid gap-2 ${visibleMethods.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}
+            >
+              {visibleMethods.map(({ id, icon: Icon }) => {
                 const active = method === id;
                 return (
                   <button

@@ -54,7 +54,7 @@ test.describe('Laura · Directora (Admin)', () => {
       initialVerifyCount - 1
     );
 
-    // 4. Mark an unpaid Shaleta student paid using Efectivo
+    // 4. Mark an unpaid Shaleta student paid using Efectivo (and confirm Bizum remains available manually for Laura)
     const reminderHeading = page.getByRole('heading', {
       name: /Recordatorios de pago/i,
     });
@@ -63,6 +63,7 @@ test.describe('Laura · Directora (Admin)', () => {
     const cashBtn = page.getByRole('button', { name: /^Efectivo$/i }).first();
     await expect(cashBtn).toBeVisible();
     const unpaidCard = cashBtn.locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
+    await expect(unpaidCard.getByRole('button', { name: /^Bizum$/i })).toBeVisible();
     await cashBtn.click();
     await unpaidCard.getByRole('button', { name: /Pagada/i }).click();
     await expect(reminderHeading).not.toHaveText(initialHeadingText);

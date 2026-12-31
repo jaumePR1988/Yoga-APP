@@ -44,7 +44,9 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
     await expect(page.locator('body')).not.toContainText(/alterna/i);
 
     await page.getByRole('button', { name: /1 día\/sem \(Martes\)/i }).click();
-    await page.getByRole('button', { name: /^Bizum$/i }).click();
+    await expect(page.getByRole('button', { name: /^Bizum$/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Efectivo$/i })).toBeVisible();
+    await page.getByRole('button', { name: /^Transferencia$/i }).click();
     await page.getByRole('button', { name: /Enviar solicitud de alta/i }).click();
 
     // Verifica estado pendiente
@@ -72,13 +74,27 @@ test.describe('Perfiles de Alumna: Eventos (Eva) y Shaleta (Anna)', () => {
     await expect(page.getByRole('heading', { name: /Mis inscripciones/i })).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    // Recordatorio de pago de última semana (2026-12-30) -> Copiar Bizum y Copiar concepto
-    const copyBizumBtn = page.getByRole('button', { name: /Copiar Bizum/i });
-    if (await copyBizumBtn.isVisible()) {
-      await copyBizumBtn.click();
+    // Recordatorio de pago de última semana -> Copiar IBAN y Copiar concepto (sin Bizum en Shaleta)
+    await expect(page.getByRole('button', { name: /Copiar Bizum/i })).toHaveCount(0);
+    const copyIbanBtn = page.getByRole('button', { name: /Copiar IBAN/i });
+    if (await copyIbanBtn.isVisible()) {
+      await copyIbanBtn.click();
       const copyConceptBtn = page.getByRole('button', { name: /Copiar concepto/i });
       await expect(copyConceptBtn).toBeVisible();
       await copyConceptBtn.click();
+    }
+
+    // Checkout de cuota Shaleta -> solo Efectivo y Transferencia (sin Bizum)
+    const payFeeBtn = page.getByRole('button', { name: /Pagar cuota siguiente/i });
+    if (await payFeeBtn.isVisible()) {
+      await payFeeBtn.click();
+      const checkoutDialog = page.getByRole('dialog');
+      await expect(checkoutDialog.getByRole('button', { name: /^Efectivo$/i })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(checkoutDialog.getByRole('button', { name: /^Transferencia$/i })).toBeVisible();
+      await expect(checkoutDialog.getByRole('button', { name: /^Bizum$/i })).toHaveCount(0);
+      await checkoutDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
     }
 
     // Campana de Avisos -> filtros Todos / Clases / Pagos / Eventos

@@ -109,7 +109,7 @@ export const AdminShaletaView: React.FC = () => {
   // Student detail local drafts
   const [editInjuries, setEditInjuries] = useState('');
   const [editAdminNotes, setEditAdminNotes] = useState('');
-  const [stuPayMethod, setStuPayMethod] = useState<PaymentMethod>('BIZUM_P2P');
+  const [stuPayMethod, setStuPayMethod] = useState<PaymentMethod>('CASH');
 
   // New student form
   const [nName, setNName] = useState('');
@@ -177,7 +177,7 @@ export const AdminShaletaView: React.FC = () => {
     if (liveStudent) {
       setEditInjuries(liveStudent.injuries);
       setEditAdminNotes(liveStudent.adminNotes);
-      setStuPayMethod('BIZUM_P2P');
+      setStuPayMethod('CASH');
     }
   }, [liveStudent?.id]);
 
@@ -977,7 +977,7 @@ export const AdminShaletaView: React.FC = () => {
                 />
               </div>
               <div className="grid grid-cols-3 p-0.5 rounded-xl bg-linen-ivory border border-sand">
-                {(['BIZUM_P2P', 'CASH', 'BANK_TRANSFER'] as PaymentMethod[]).map((m) => (
+                {(['CASH', 'BANK_TRANSFER', 'BIZUM_P2P'] as PaymentMethod[]).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -1136,7 +1136,7 @@ export const AdminShaletaView: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-3 p-0.5 rounded-xl bg-linen-ivory border border-sand">
-                {(['BIZUM_P2P', 'CASH', 'BANK_TRANSFER'] as PaymentMethod[]).map((m) => (
+                {(['CASH', 'BANK_TRANSFER', 'BIZUM_P2P'] as PaymentMethod[]).map((m) => (
                   <button
                     key={m}
                     type="button"

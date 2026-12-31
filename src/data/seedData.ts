@@ -253,7 +253,7 @@ export function createSeedState(): ShaletaState {
       medicalNotes: '',
       dietaryIntolerances: ['Frutos secos'],
       dietaryNotes: 'Alergia leve a nueces.',
-      adminNotes: 'Pendiente confirmar Bizum del mes.',
+      adminNotes: 'Pendiente confirmar pago del mes.',
       active: true,
       createdAt: `${currentYear}-03-01T10:00:00Z`,
     },
@@ -1280,7 +1280,7 @@ export function createSeedState(): ShaletaState {
 
   const financeEntries: FinanceEntry[] = [
     // Current month Shaleta
-    { id: 'fin-1', type: 'INCOME', module: 'SHALETA', category: 'CUOTAS_MENSUALES', accountingMonth: ym, accountingYear: currentYear, amountCents: 39000, paymentStatus: 'PAID', paymentMethod: 'BIZUM_P2P', description: 'Cuotas Shaleta confirmadas (1d + 2d)', createdAt: now.toISOString() },
+    { id: 'fin-1', type: 'INCOME', module: 'SHALETA', category: 'CUOTAS_MENSUALES', accountingMonth: ym, accountingYear: currentYear, amountCents: 39000, paymentStatus: 'PAID', paymentMethod: 'BANK_TRANSFER', description: 'Cuotas Shaleta confirmadas (1d + 2d)', createdAt: now.toISOString() },
     { id: 'fin-2', type: 'INCOME', module: 'SHALETA', category: 'CLASE_SUELTA', accountingMonth: ym, accountingYear: currentYear, amountCents: 6000, paymentStatus: 'PAID', paymentMethod: 'CASH', description: '6 clases sueltas (10 €/u)', createdAt: now.toISOString() },
     { id: 'fin-3', type: 'INCOME', module: 'SUNDAY_INDOOR', category: 'DOMINGOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 10000, paymentStatus: 'PAID', paymentMethod: 'BIZUM_P2P', description: 'Domingo Restaurativo en Sala (5 pagadas)', createdAt: now.toISOString() },
     { id: 'fin-4', type: 'INCOME', module: 'SUNDAY_GALLECS', category: 'DOMINGOS', accountingMonth: ym, accountingYear: currentYear, amountCents: 12000, paymentStatus: 'PAID', paymentMethod: 'BIZUM_P2P', description: 'Domingo en Gallecs (8 plazas)', createdAt: now.toISOString() },
@@ -1295,7 +1295,7 @@ export function createSeedState(): ShaletaState {
       const { ym: mKey, year: mYear } = prevMonthKey(offset);
       const rev = 86000 + (offset % 3) * 28000;
       const exp = 48000 + (offset % 2) * 9000;
-      const shaletaMethod = offset % 3 === 0 ? ('CASH' as const) : offset % 2 === 0 ? ('BANK_TRANSFER' as const) : ('BIZUM_P2P' as const);
+      const shaletaMethod = offset % 2 === 0 ? ('BANK_TRANSFER' as const) : ('CASH' as const);
       const eventMethod = offset % 2 === 0 ? ('BIZUM_P2P' as const) : ('BANK_TRANSFER' as const);
       return [
         { id: `fin-h-in-${offset}`, type: 'INCOME' as const, module: 'SHALETA' as const, category: 'HISTORICO', accountingMonth: mKey, accountingYear: mYear, amountCents: Math.round(rev * 0.55), paymentStatus: 'PAID' as const, paymentMethod: shaletaMethod, description: `Cuotas Shaleta ${mKey}`, createdAt: `${mKey}-15T10:00:00Z` },

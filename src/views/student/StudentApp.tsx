@@ -118,7 +118,7 @@ export const StudentApp: React.FC<StudentAppProps> = ({
   // Upgrade to Shaleta sheet state (for Events-only students)
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
   const [upgradeChoice, setUpgradeChoice] = useState<'TUE' | 'THU' | 'BOTH'>('BOTH');
-  const [upgradeMethod, setUpgradeMethod] = useState<PaymentMethod>('BIZUM_P2P');
+  const [upgradeMethod, setUpgradeMethod] = useState<PaymentMethod>('CASH');
 
   // Password change sheet state
   const [pwdSheetOpen, setPwdSheetOpen] = useState(false);
@@ -536,13 +536,13 @@ export const StudentApp: React.FC<StudentAppProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard?.writeText(state.settings.bizumPhone).catch(() => {});
-                          toast(`Bizum copiado: ${state.settings.bizumPhone}`, 'success');
+                          navigator.clipboard?.writeText(state.settings.bankIban).catch(() => {});
+                          toast(`IBAN copiado: ${state.settings.bankIban}`, 'success');
                         }}
                         className="flex-1 py-2 rounded-full bg-linen-ivory border border-ochre/35 text-ink-obsidian text-[11px] font-semibold inline-flex items-center justify-center gap-1 active:scale-95"
                       >
                         <Copy className="w-3 h-3 text-ochre-deep" />
-                        <span>Copiar Bizum</span>
+                        <span>Copiar IBAN</span>
                       </button>
                       <button
                         type="button"
@@ -2348,9 +2348,8 @@ export const StudentApp: React.FC<StudentAppProps> = ({
 
           <div className="space-y-2">
             <p className="text-[11.5px] font-semibold text-ink-stone">Método de pago</p>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               {([
-                ['BIZUM_P2P', 'Bizum'],
                 ['CASH', 'Efectivo'],
                 ['BANK_TRANSFER', 'Transferencia'],
               ] as const).map(([methodId, label]) => (

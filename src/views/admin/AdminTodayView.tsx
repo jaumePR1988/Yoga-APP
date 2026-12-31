@@ -101,7 +101,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
   const autoReminderSentThisMonth = state.settings.lastAutoReminderMonth === currentMonth;
 
   const getMethodForStudent = (studentId: string): PaymentMethod =>
-    selectedMethods[studentId] ?? 'BIZUM_P2P';
+    selectedMethods[studentId] ?? 'CASH';
 
   return (
     <div className="space-y-4">
@@ -399,7 +399,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
                     <a
                       href={buildWhatsAppUrl(
                         st.phoneE164,
-                        `Hola ${st.fullName.split(' ')[0]}! Recordatorio cariñoso de la última semana del mes: la cuota de Shaleta (${formatEur(st.monthlyPriceCents)}) para el mes siguiente ya está disponible por Bizum, efectivo o transferencia. ¡Gracias!`
+                        `Hola ${st.fullName.split(' ')[0]}! Recordatorio cariñoso de la última semana del mes: la cuota de Shaleta (${formatEur(st.monthlyPriceCents)}) para el mes siguiente ya está disponible en efectivo o por transferencia. ¡Gracias!`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -415,7 +415,7 @@ export const AdminTodayView: React.FC<AdminTodayViewProps> = ({ onNavigateTab })
 
                   <div className="flex items-center gap-1.5">
                     <div className="flex-1 grid grid-cols-3 p-0.5 rounded-full bg-travertine border border-sand">
-                      {(['BIZUM_P2P', 'CASH', 'BANK_TRANSFER'] as PaymentMethod[]).map((m) => (
+                      {(['CASH', 'BANK_TRANSFER', 'BIZUM_P2P'] as PaymentMethod[]).map((m) => (
                         <button
                           key={m}
                           type="button"

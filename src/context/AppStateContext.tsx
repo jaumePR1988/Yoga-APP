@@ -641,7 +641,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           accountingMonth: ym,
           amountCents,
           track: 'MANUAL_ASSISTED',
-          method: 'BIZUM_P2P',
+          method: 'BANK_TRANSFER',
           status: 'PENDING_VERIFICATION',
           whatsappReceiptSent: false,
           createdAt: nowIso,
@@ -988,6 +988,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const requestUpgradeToShaleta = useCallback(
     (plan: 'PLAN_1_DAY' | 'PLAN_2_DAYS', fixedDay: Weekday, method: PaymentMethod): PaymentSubmission => {
+      const safeMethod: PaymentMethod = method === 'BIZUM_P2P' ? 'BANK_TRANSFER' : method;
       const requestedDays: Weekday[] = plan === 'PLAN_2_DAYS' ? ['TUE', 'THU'] : [fixedDay];
       const amountCents =
         plan === 'PLAN_2_DAYS'
@@ -1013,7 +1014,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         accountingMonth: ym,
         amountCents,
         track: 'MANUAL_ASSISTED',
-        method,
+        method: safeMethod,
         status: 'PENDING_VERIFICATION',
         whatsappReceiptSent: false,
         createdAt: nowIso,
@@ -1037,7 +1038,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             id: `not-upg-${Date.now()}`,
             recipientScope: 'ADMIN',
             title: 'Solicitud de alta en Shaleta',
-            body: `${activeStudent.fullName} solicita ${planLabel} vía ${paymentMethodLabel(method)} (${refCode}).`,
+            body: `${activeStudent.fullName} solicita ${planLabel} vía ${paymentMethodLabel(safeMethod)} (${refCode}).`,
             kind: 'PLAN_CHANGE_STATUS',
             senderRole: 'STUDENT',
             senderName: activeStudent.fullName,
@@ -2195,7 +2196,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           id: `notif-batch-${Date.now()}`,
           recipientScope: 'ALL_STUDENTS',
           title: 'Recordatorio de cuota mensual · Shaleta',
-          body: `Última semana del mes: recuerda abonar tu cuota del próximo mes por Bizum (${prev.settings.bizumPhone}), efectivo o transferencia indicando tu nombre.`,
+          body: `Última semana del mes: recuerda abonar tu cuota del próximo mes en efectivo o por transferencia bancaria indicando tu nombre.`,
           kind: 'PAYMENT_REMINDER',
           senderRole: 'ADMIN',
           senderName: prev.settings.founderName,
@@ -2256,7 +2257,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recipientScope: 'STUDENT' as const,
         recipientId: st.id,
         title: 'Lunes de última semana · Cuota Shaleta',
-        body: `Hola ${st.fullName.split(' ')[0]}, recuerda abonar tu cuota del próximo mes por Bizum (${prev.settings.bizumPhone}), efectivo o transferencia.`,
+        body: `Hola ${st.fullName.split(' ')[0]}, recuerda abonar tu cuota del próximo mes en efectivo o por transferencia bancaria.`,
         kind: 'PAYMENT_REMINDER' as const,
         senderRole: 'ADMIN' as const,
         senderName: prev.settings.founderName,
